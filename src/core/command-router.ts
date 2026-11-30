@@ -1,10 +1,11 @@
-import type { Connector, UnifiedMessage } from '../types/index.js';
+import type { BotCommandSpec, Connector, UnifiedMessage } from '../types/index.js';
 import type { MemoryManager } from './memory.js';
 import type { Scheduler } from './scheduler.js';
 import fs from 'fs';
 import path from 'path';
 import yaml from 'js-yaml';
 import { parseBool } from '../utils/env.js';
+import { readAppVersion } from '../utils/app-version.js';
 import { resolveProjectDir } from '../utils/paths.js';
 import { applyModel, listModels, readModelState, resetModel } from './model-config.js';
 import type { OpenResult } from '../services/panel-controller.js';
@@ -24,6 +25,14 @@ export type PanelCommandTarget = {
   adminUserId: string;
   open(): Promise<OpenResult>;
   close(reason: 'manual'): Promise<{ wasOpen: boolean }>;
+};
+
+const TELEGRAM_BOT_COMMAND_RE = /^[a-z0-9_]{1,32}$/;
+
+const PASSTHROUGH_COMMAND_DESCRIPTIONS: Record<string, string> = {
+  compress: '轉交給 CLI 壓縮目前對話',
+  compact: '轉交給 CLI 精簡目前對話',
+  clear: '轉交給 CLI 清除目前會話'
 };
 
 type CommandDefinition = {
@@ -68,6 +77,46 @@ export class CommandRouter {
   /** issue 0030：模型面板入口；沒有設定時 /panel 回覆未啟用。 */
   setPanel(panel: PanelCommandTarget | null): void {
     this.panel = panel;
+  }
+
+  /** 取得同步至 Telegram 指令選單（setMyCommands）的完整指令清單。 */
+  getBotCommands(): BotCommandSpec[] {
+    const commands: BotCommandSpec[] = [
+      { command: 'start', description: '顯示指令說明與功能列表' },
+      ...(this.panel !== null
+        ? [
+            { command: 'panel', description: '開啟模型設定面板（Mini App，私聊限定）' },
+            { command: 'panel_close', description: '立即關閉模型設定面板入口' }
+          ]
+        : []),
+      { command: 'model', description: '顯示目前使用的模型與來源' },
+      { command: 'models', description: '列出可用模型（可接 provider 篩選）' },
+      { command: 'set_model', description: '切換使用模型（/set_model [id]）' },
+      { command: 'reset_model', description: '清除模型覆寫，恢復基礎設定' },
+      { command: 'new', description: '下一則訊息改用全新 CLI 會話' },
+      { command: 'reset', description: '清除 AI 短期對話記憶' },
+      { command: 'abort', description: '中止目前執行中的任務並清空佇列' },
+      { command: 'reflect', description: '手動觸發一次追蹤分析' },
+      { command: 'send_file', description: '回傳專案內的檔案（/send_file 路徑）' },
+      { command: 'list_schedules', description: '查看目前所有排程' },
+      { command: 'add_schedule', description: '新增排程（名稱 | Cron | 提示詞）' },
+      { command: 'remove_schedule', description: '刪除指定 ID 的排程' }
+    ];
+
+    const seen = new Set(commands.map((item) => item.command));
+    for (const raw of this.loadPassthroughCommandWhitelist()) {
+      const normalized = raw.replace(/^\/+/, '').trim().toLowerCase();
+      if (!TELEGRAM_BOT_COMMAND_RE.test(normalized) || seen.has(normalized)) {
+        continue;
+      }
+      seen.add(normalized);
+      commands.push({
+        command: normalized,
+        description: PASSTHROUGH_COMMAND_DESCRIPTIONS[normalized] ?? '轉交給底層 CLI 處理'
+      });
+    }
+
+    return commands;
   }
 
   async handleMessage(
@@ -169,47 +218,60 @@ export class CommandRouter {
     this.registerCommand({
       name: 'start',
       match: (content) => content === '/start',
-      execute: async ({ userId, connector }) => {
-        const helpMessage = `
-🤖 **歡迎使用 TeleNexus!**
+      execute: async ({ msg, userId, connector }) => {
+        const version = readAppVersion();
+        const versionSuffix = version && version !== 'unknown' ? ` (v${version})` : '';
 
-我是您的 AI 助理，隨時準備協助您。
+        const panelLines =
+          this.panel !== null
+            ? [
+                '- /panel：開啟模型設定面板（透過 Cloudflare Tunnel 按需建立 Mini App，私聊限定；點輸入框旁「模型設定」按鈕進入，30 分鐘無操作自動關閉）',
+                '- /panel_close：立即關閉面板入口並恢復選單'
+              ]
+            : ['- /panel：模型設定面板（目前未啟用，需設定 `PANEL_ENABLED=true`）'];
 
-🛠 **基本指令**
-- \`/reset\`: 清除 AI 短期記憶 (Context Window)
-- \`/new\`: 下一則訊息使用新會話（不接續 CLI 舊 session）
-- \`/send_file 路徑 | 說明\`: 回傳伺服器上的檔案到 Telegram
-- \`/start\`: 顯示此說明訊息
+        const passthroughList = Array.from(this.loadPassthroughCommandWhitelist());
+        const passthroughSection =
+          passthroughList.length > 0
+            ? [
+                '⚡ **CLI 直通指令**',
+                `- ${passthroughList.join('、')}：直接轉交底層 Opencode CLI 處理`
+              ].join('\n')
+            : '';
 
-🤖 **模型管理**
-- \`/model\`: 顯示目前使用的模型
-- \`/models\`: 列出所有可用模型
-- \`/models opencode\`: 只列出 opencode 模型
-- \`/set_model <model-id>\`: 切換使用模型（寫入 override）
-- \`/reset_model\`: 清除 override，恢復 base config 設定
-- \`/panel\`: 開啟模型設定面板（Telegram Mini App，私聊限定）
-- \`/panel_close\`: 立即關閉面板入口
+        const helpMessage = [
+          `🤖 **歡迎使用 TeleNexus${versionSuffix}**\n\n我是您的 AI 助理，隨時準備協助您。`,
+          [
+            '🛠 **基本指令**',
+            '- /start：顯示此說明訊息',
+            '- /new：下一則訊息使用新會話（不接續 CLI 舊 session）',
+            '- /reset：清除 AI 短期記憶（Context Window）',
+            '- /abort：中止當前正在執行的任務並清空佇列',
+            '- /reflect：手動觸發一次追蹤分析',
+            '- `/send_file 路徑 | 說明`：回傳伺服器上的檔案到 Telegram'
+          ].join('\n'),
+          [
+            '🤖 **模型管理**',
+            '- /model：顯示目前使用的模型與來源',
+            '- /models：列出可用模型（篩選供應商可用 `/models [provider]`，例如 `/models opencode`）',
+            '- `/set_model [model-id]`：切換使用模型（寫入 override）',
+            '- /reset_model：清除 override，恢復基礎設定',
+            ...panelLines
+          ].join('\n'),
+          passthroughSection,
+          [
+            '📅 **排程管理**',
+            '- 新增：`/add_schedule 名稱 | Cron表達式 | 提示詞`',
+            '  範例：`/add_schedule 早安問候 | 0 9 * * * | 跟我說早安並報告天氣`',
+            '- 查看：/list_schedules',
+            '- 刪除：`/remove_schedule [ID]`（範例：`/remove_schedule 1`）'
+          ].join('\n'),
+          '若有任何問題，直接跟我說即可！'
+        ]
+          .filter(Boolean)
+          .join('\n\n');
 
-📅 **排程管理功能**
-目前的系統內建了強大的排程系統，您可以設定定時任務讓 AI 主動執行。
-
-**1. 新增排程**
-格式：\`/add_schedule 名稱 | Cron表達式 | 提示詞\`
-範例：
-\`\`\`
-/add_schedule 早安問候 | 0 9 * * * | 跟我說早安並報告天氣
-\`\`\`
-
-**2. 查看排程**
-指令：\`/list_schedules\`
-
-**3. 刪除排程**
-指令：\`/remove_schedule [ID]\`
-範例：\`/remove_schedule 1\`
-
-若有任何問題，直接跟我說即可！
-`.trim();
-        await connector.sendMessage(userId, helpMessage);
+        await connector.sendMessage(msg.chatId || userId, helpMessage);
       }
     });
 

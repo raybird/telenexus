@@ -134,3 +134,8 @@ export interface Connector {
 
   onMessage(handler: (msg: UnifiedMessage) => void): void;
 }
+
+export interface BotCommandSpec {
+  command: string;
+  description: string;
+}

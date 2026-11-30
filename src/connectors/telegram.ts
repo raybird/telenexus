@@ -4,6 +4,7 @@ import { createConnection } from 'net';
 import fs from 'fs';
 import path from 'path';
 import type {
+  BotCommandSpec,
   Connector,
   FoldedReply,
   SendFoldedReplyOptions,
@@ -1031,6 +1032,36 @@ export class TelegramConnector implements Connector {
       this.bot.telegram.setChatMenuButton({ chatId: id, menuButton }),
       'setChatMenuButton'
     );
+  }
+
+  /**
+   * 同步 Bot 指令清單到 Telegram 原生「/」選單（setMyCommands）。
+   * 依 Bot API 規範清理名稱、裁切描述並去重，最多保留 100 筆。
+   */
+  async syncBotCommands(commands: readonly BotCommandSpec[]): Promise<void> {
+    const normalized: BotCommandSpec[] = [];
+    const seen = new Set<string>();
+    for (const item of commands) {
+      const command = item.command.replace(/^\/+/, '').trim().toLowerCase();
+      if (!/^[a-z0-9_]{1,32}$/.test(command) || seen.has(command)) {
+        continue;
+      }
+      const description = item.description.trim().slice(0, 256);
+      if (!description) {
+        continue;
+      }
+      seen.add(command);
+      normalized.push({ command, description });
+      if (normalized.length >= 100) {
+        break;
+      }
+    }
+    if (normalized.length === 0) {
+      return;
+    }
+    await this.callTelegram('setMyCommands', () => this.bot.telegram.setMyCommands(normalized), {
+      retries: 1
+    });
   }
 
   async sendMessage(

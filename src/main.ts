@@ -453,6 +453,12 @@ async function bootstrap() {
   // 啟動連接器 (確保 bot instance 存在)
   await telegram.initialize();
 
+  void telegram
+    .syncBotCommands(commandRouter.getBotCommands())
+    .catch((error: unknown) =>
+      console.warn('[Telegram] 同步指令選單失敗：', error instanceof Error ? error.message : error)
+    );
+
   // issue 0030：重啟後記憶體憑證都失效了，先收掉殘留的 Tunnel 與選單按鈕，再開始閒置／狀態檢查。
   if (panelController) {
     void panelController
