@@ -29,11 +29,11 @@ export type PanelCommandTarget = {
 
 const TELEGRAM_BOT_COMMAND_RE = /^[a-z0-9_]{1,32}$/;
 
-const PASSTHROUGH_COMMAND_DESCRIPTIONS: Record<string, string> = {
-  compress: '轉交給 CLI 壓縮目前對話',
-  compact: '轉交給 CLI 精簡目前對話',
-  clear: '轉交給 CLI 清除目前會話'
-};
+const PASSTHROUGH_COMMAND_DESCRIPTIONS = new Map([
+  ['compress', '轉交給 CLI 壓縮目前對話'],
+  ['compact', '轉交給 CLI 精簡目前對話'],
+  ['clear', '轉交給 CLI 清除目前會話']
+]);
 
 type CommandDefinition = {
   name: string;
@@ -104,15 +104,15 @@ export class CommandRouter {
     ];
 
     const seen = new Set(commands.map((item) => item.command));
-    for (const raw of this.loadPassthroughCommandWhitelist()) {
-      const normalized = raw.replace(/^\/+/, '').trim().toLowerCase();
-      if (!TELEGRAM_BOT_COMMAND_RE.test(normalized) || seen.has(normalized)) {
+    for (const token of this.loadPassthroughCommandWhitelist()) {
+      const command = token.slice(1);
+      if (!TELEGRAM_BOT_COMMAND_RE.test(command) || seen.has(command)) {
         continue;
       }
-      seen.add(normalized);
+      seen.add(command);
       commands.push({
-        command: normalized,
-        description: PASSTHROUGH_COMMAND_DESCRIPTIONS[normalized] ?? '轉交給底層 CLI 處理'
+        command,
+        description: PASSTHROUGH_COMMAND_DESCRIPTIONS.get(command) ?? '轉交給底層 CLI 處理'
       });
     }
 
@@ -298,9 +298,9 @@ export class CommandRouter {
 
     this.registerCommand({
       name: 'send_file',
-      match: (content) => content.startsWith('/send_file '),
+      match: (content) => content === '/send_file' || content.startsWith('/send_file '),
       execute: async ({ userId, connector, content }) => {
-        const raw = content.replace('/send_file ', '').trim();
+        const raw = content.slice('/send_file '.length).trim();
         if (!raw) {
           await connector.sendMessage(
             userId,
@@ -389,7 +389,7 @@ export class CommandRouter {
 
     this.registerCommand({
       name: 'remove_schedule',
-      match: (content) => content.startsWith('/remove_schedule '),
+      match: (content) => content === '/remove_schedule' || content.startsWith('/remove_schedule '),
       execute: async ({ userId, connector, scheduler, content }) => {
         const parts = content.split(' ');
         if (parts.length !== 2) {
@@ -413,10 +413,10 @@ export class CommandRouter {
 
     this.registerCommand({
       name: 'add_schedule',
-      match: (content) => content.startsWith('/add_schedule '),
+      match: (content) => content === '/add_schedule' || content.startsWith('/add_schedule '),
       execute: async ({ userId, connector, scheduler, content }) => {
         const { interactionGuard } = await import('../services/interaction-guard.js');
-        const raw = content.replace('/add_schedule ', '').trim();
+        const raw = content.slice('/add_schedule '.length).trim();
         const parts = raw.split('|').map((part) => part.trim());
         if (parts.length !== 3) {
           await connector.sendMessage(
@@ -522,7 +522,7 @@ export class CommandRouter {
 
     this.registerCommand({
       name: 'set_model',
-      match: (content) => content.startsWith('/set_model '),
+      match: (content) => content === '/set_model' || content.startsWith('/set_model '),
       execute: async ({ userId, connector, content }) => {
         const modelId = content.slice('/set_model '.length).trim();
         const result = applyModel(modelId);

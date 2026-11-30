@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { CommandRouter } from '../src/core/command-router.js';
 import { TelegramConnector } from '../src/connectors/telegram.js';
 import { readAppVersion } from '../src/utils/app-version.js';
@@ -217,4 +220,56 @@ test('getBotCommands 依面板啟用狀態輸出合規、無重複的指令清�
   assert.ok(!disabledNames.includes('panel'));
   assert.ok(!disabledNames.includes('panel_close'));
   assert.ok(disabledNames.includes('start'));
+});
+
+test('Telegram 選單送出無參數的指令時會回覆用法', async (t) => {
+  const router = new CommandRouter();
+  const menu = router.getBotCommands();
+  for (const [command, usage] of [
+    ['send_file', /\/send_file 路徑/],
+    ['set_model', /\/set_model nvidia\//],
+    ['add_schedule', /\/add_schedule 早安問候/],
+    ['remove_schedule', /\/remove_schedule 1/]
+  ] as const) {
+    await t.test(command, async () => {
+      assert.ok(menu.some((item) => item.command === command));
+      const { connector, sent } = makeStubConnector();
+      const handled = await router.handleMessage(makeMsg(`/${command}`), {
+        connector,
+        memory: {} as never,
+        scheduler: {} as never,
+        requestNewSession: () => {}
+      });
+      assert.equal(handled, true);
+      assert.equal(sent.length, 1);
+      assert.match(sent[0]![1], usage);
+    });
+  }
+});
+
+test('自訂直通指令選單只刊出 Telegram 與路由皆接受的名稱，並提供純文字描述', async (t) => {
+  const cwd = process.cwd();
+  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'router-bot-commands-'));
+  t.after(() => {
+    process.chdir(cwd);
+    fs.rmSync(configDir, { recursive: true, force: true });
+  });
+  fs.writeFileSync(
+    path.join(configDir, 'ai-config.yaml'),
+    'passthrough_commands: ["/constructor", "/__proto__", "/Compact", "//clear", "/custom"]\n'
+  );
+  process.chdir(configDir);
+
+  const router = new CommandRouter();
+  const commands = router.getBotCommands();
+  await t.test('描述使用預設文字', () => {
+    for (const command of ['constructor', '__proto__', 'custom']) {
+      assert.equal(commands.find((item) => item.command === command)?.description, '轉交給底層 CLI 處理');
+    }
+  });
+  await t.test('保留原本的直通比對規則，不刊出改寫的名稱', () => {
+    assert.ok(router.isPassthroughCommand('/Compact'));
+    assert.ok(router.isPassthroughCommand('//clear'));
+    assert.ok(!commands.some(({ command }) => command === 'compact' || command === 'clear'));
+  });
 });
