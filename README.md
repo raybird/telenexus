@@ -109,6 +109,8 @@ docker compose logs -f telenexus
 
 ## 指令速查
 
+Bot 啟動時會同步 Telegram 原生指令選單。在私聊點選需要參數的指令，Bot 會回覆用法。
+
 ### 基本指令
 
 | 指令                      | 說明                                               |

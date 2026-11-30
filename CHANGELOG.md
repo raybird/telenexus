@@ -2,6 +2,14 @@
 
 > 更早的版本歷史見 [GitHub Releases](https://github.com/raybird/telenexus/releases) 與 git log。
 
+## 2.41.0 — 2026-11-30
+
+### Telegram 私聊指令選單與說明
+
+- Bot 啟動時同步 Telegram 原生指令選單。點選需要參數的指令會收到用法提示。
+- `/start` 顯示版本，補上中止任務、手動分析、CLI 直通指令及模型設定面板的操作說明。
+- 選單只刊出 Telegram 與路由都接受的直通指令名稱，自訂指令會取得有效的文字描述。
+
 ## 2.40.1 — 2026-11-17
 
 ### 停止與升級時，telenexus、agent-runner 會正常收尾（#31）
