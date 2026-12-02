@@ -248,4 +248,4 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 **建立日期**: 2026-12-02  
 **分級**: Large  
 **風險**: Medium\
-**狀態**: 已完成
+**狀態**: 審查通過（review-4e2cc5a）
