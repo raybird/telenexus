@@ -235,8 +235,10 @@
 - 驗收編號：SCN-007（責任）、SCN-005（支援）、SCN-008（支援）
 - 完成判準：`grep -n "tao:start\|Orchestrator 協議\|tao-of-opencode" AGENTS.md CLAUDE.md {bot 指引檔}` 沒有結果；bot 指引檔沒有 `gitnexus:start`、沒有 `dist/tools`。
 - 驗證：純文件；以靜態檢查作為等價證據。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`bot/AGENTS.md`（根目錄 `AGENTS.md` 在 GitNexus 區塊之前的產品內容，兩行記憶命令改成 `telenexus-memory search "關鍵字"`、`telenexus-memory forget <數量>`，其餘原樣）；根目錄 `AGENTS.md` 改成給開發 agent 的短說明（指向 `CLAUDE.md`、`docs/AGENTS.md`、`bot/AGENTS.md`）加原本的 GitNexus 區塊；`CLAUDE.md` 刪除 `<!-- tao:start -->`～`<!-- tao:end -->`，Further Reading 的 `AGENTS.md` 一行改指 `bot/AGENTS.md`。
+  - 靜態檢查：`tests/docker/bot-guide.test.ts`「SCN-007」「SCN-008 bot 指引檔存在」兩支先紅後綠（`tao:start|tao:end|tao-of-opencode|Orchestrator 協議` 在三份檔案 0 筆；bot 指引檔沒有 `gitnexus`、`dist/tools`，有兩個包裝命令）。
 
 #### Task 4.2 — compose、release.yml 改掛 bot 指引檔
 - 產出與範圍：兩份 compose 的掛載來源改成 bot 指引檔；`release.yml` 打包相同相對路徑；`tests/docker/` 守門：兩份 compose 的掛載來源一致且檔案存在於 repo，`release.yml` 複製了該檔。
@@ -244,8 +246,11 @@
 - 驗收編號：SCN-008（責任）
 - 完成判準：守門先紅後綠；`compose-parity` 通過；在 repo 執行 `gitnexus analyze` 後 `git status` 只列根目錄 `AGENTS.md`、`CLAUDE.md`（執行後還原），bot 指引檔不變。
 - 驗證：靜態守門；gitnexus 一項是觀測，反向自檢：若 bot 指引檔仍是根目錄 `AGENTS.md`，analyze 會改到它。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`docker-compose.yml`、`docker-compose.release.yml` 兩個服務的掛載改為 `./bot/AGENTS.md:/app/workspace/AGENTS.md:ro`；`release.yml` 建 `dist/telenexus-docker/bot` 並複製 `bot/AGENTS.md`。
+  - 紅轉綠：`tests/docker/bot-guide.test.ts` 的兩份 compose 掛載與 release bundle 共 3 支先紅後綠；`compose-parity` 通過。
+  - gitnexus 觀測：提交後執行 `npx gitnexus analyze`（exit 0），`git status` 只列 ` M AGENTS.md`、` M CLAUDE.md`（GitNexus 區塊的統計與表格排版），`bot/AGENTS.md` 沒有差異；以 `git checkout -- AGENTS.md CLAUDE.md` 還原。反向自檢：改動前 bot 讀的就是根目錄 `AGENTS.md`，同一次 analyze 會改到它。
 
 #### Task 4.3 — install.sh：衝突清單與 skills/ 整個換掉
 - 產出與範圍：`scripts/install.sh` 衝突清單改成 bot 指引檔、`--upgrade` 解壓前移除舊的 `skills/`；`scripts/test-installer-upgrade.sh` 補上：舊部署的 `skills/` 含 bundle 沒有的目錄、升級後 `skills/` 與 bundle 相同、bot 指引檔存在、`.env`／`ai-config.yaml`／`data/`／`workspace/` 不變、舊的根目錄 `AGENTS.md` 留在原處。

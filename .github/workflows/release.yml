@@ -73,14 +73,14 @@ jobs:
         shell: bash
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
-          mkdir -p dist/telenexus-docker/scripts
+          mkdir -p dist/telenexus-docker/scripts dist/telenexus-docker/bot
           # release compose 範本以 :latest 佔位,打包時釘成本次版本
           sed -e "s|${IMAGE_MAIN}:latest|${IMAGE_MAIN}:${VERSION}|" \
               -e "s|${IMAGE_MEMORIA}:latest|${IMAGE_MEMORIA}:${VERSION}|" \
               docker-compose.release.yml > dist/telenexus-docker/docker-compose.yml
           cp .env.example dist/telenexus-docker/.env.example
           cp ai-config.example.yaml dist/telenexus-docker/ai-config.example.yaml
-          cp AGENTS.md dist/telenexus-docker/AGENTS.md
+          cp bot/AGENTS.md dist/telenexus-docker/bot/AGENTS.md
           cp LICENSE dist/telenexus-docker/LICENSE
           cp -R skills dist/telenexus-docker/skills
           cp scripts/install.sh dist/telenexus-docker/scripts/install.sh

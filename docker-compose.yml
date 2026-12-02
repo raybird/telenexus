@@ -32,7 +32,7 @@ x-common-config: &common-config
     # opencode 全域設定 (含 agent 內部安裝的 skill)：持久化，重建不消失
     - opencode_config:/home/node/.config/opencode
     - ./skills:/app/skills:ro
-    - ./AGENTS.md:/app/workspace/AGENTS.md:ro
+    - ./bot/AGENTS.md:/app/workspace/AGENTS.md:ro
 
 x-common-env: &common-env
   TZ: Asia/Taipei
@@ -96,7 +96,7 @@ services:
       - opencode_auth:/home/node/.local/share/opencode
       - opencode_config:/home/node/.config/opencode
       - ./skills:/app/skills:ro
-      - ./AGENTS.md:/app/workspace/AGENTS.md:ro
+      - ./bot/AGENTS.md:/app/workspace/AGENTS.md:ro
       - tunnel_key:/run/telenexus-tunnel:ro
     ports:
       - ${WEB_PORT:-3030}:${WEB_PORT:-3030}
