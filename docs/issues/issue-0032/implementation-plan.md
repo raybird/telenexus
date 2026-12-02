@@ -59,41 +59,171 @@
 
 ## Phase 與 Task（唯一任務來源）
 
-Phase 內的 Task 由 decompose 細化。依 README 的風險策略，Phase 1 的外部行為守門與移轉紅燈先於所有實作。
+依 README 的風險策略（Medium，首要驗證為 opencode 行為守門與移轉紅燈），Phase 1 先於所有實作。新內容的 manifest（Task 3.4）要等內容定案後才產生，所以排在 Phase 3 末尾。
+
+| Scenario／交付 | 責任 Task | 支援 |
+|---|---|---|
+| SCN-001 | 2.2 | 1.1、1.3、5.1 |
+| SCN-002 | 2.1 | 1.2、1.3、5.1 |
+| SCN-003 | 2.2 | 1.3、2.1、5.1 |
+| SCN-004 | 2.3 | 1.3 |
+| SCN-005 | 3.3 | 3.2、4.1、5.1 |
+| SCN-006 | 3.1 | 5.1 |
+| SCN-007 | 4.1 | — |
+| SCN-008 | 4.2 | 4.1 |
+| SCN-009 | 4.3 | 5.1 |
+| SCN-010 | 3.1 | 5.1 |
+| 風險證據（opencode 行為、部署複本實地驗證） | 1.1、5.1 | — |
+| 常青文件與交付檢查 | 5.2 | — |
 
 ### Phase 1 — 守門與紅燈
-- opencode 行為測試：分支映像上以暫存目錄重現 technical-analysis 的實測（專案層的 symlink 指向唯讀目錄會載入、斷 link 被略過、專案層優先於全域），寫成可重跑的測試或腳本；把 link 改成指向不存在的位置時失敗。
-- 移轉 fixture：照正式部署 workspace 技能目錄與部署 `skills/` 的樣態合成（未改過的舊副本、改名的客製技能、symlink、自建技能、bundle 已移除的目錄），內容取自本 repo 的歷史版本或測試自造，不提交部署的實際內容。為 SCN-002、SCN-003、SCN-004 寫好測試並在現行程式上取得紅燈。部署的真實複本只在 Phase 5 的本機驗證使用。
-- 驗收編號：SCN-001（支援）、SCN-002、SCN-003、SCN-004
+
+#### Task 1.1 — opencode 技能載入行為的守門
+- 產出與範圍：一個可重跑的檢查（腳本或測試，放 `scripts/` 或 `tests/docker/`，由實作決定），在指定映像上以暫存目錄驗證：專案層的 symlink 指向唯讀目錄會被 `opencode debug skill` 載入、指向不存在位置的 link 被略過且 exit 0、同名時專案層優先於全域層。不改產品程式。
+- 相依：無
+- 驗收編號：SCN-001（支援）、風險證據
+- 完成判準：以 v2.41.0 映像執行通過（opencode 版本與分支映像相同）；把 link 改成指向不存在的位置時，檢查失敗並指出缺少的技能。命令與輸出記入證據。
+- 驗證：本 Task 本身是對外部行為的觀測式守門。反向自檢：opencode 不再跟隨 symlink 時，被 link 的技能不會出現在清單，檢查會紅。
 - 狀態：📝 待實作
+- 證據：
+
+#### Task 1.2 — 歷來版本的 manifest
+- 產出與範圍：從 git 為 technical-analysis 決定 1 列出的每個技能、每個歷史版本產生 manifest（同 `retired-*.json` 的形狀），放 `scripts/` 底下的同一個目錄；既有的兩個 JSON 不動。產生方式可重跑（腳本或記入證據的命令）。
+- 相依：無
+- 驗收編號：SCN-002（支援）
+- 完成判準：每份 manifest 的檔案雜湊與 `git show {commit}:{path} | sha256sum` 一致（抽查方式記入證據）；內容相同的版本只留一份；`agent-browser` 的 `718cc8b` 與既有 `04f5f2d` manifest 比對後決定是否另登記，結果記入證據。
+- 驗證：資料產出，無可執行行為；以抽查比對作為等價證據。
+- 狀態：📝 待實作
+- 證據：
+
+#### Task 1.3 — 移轉 fixture 與紅燈
+- 產出與範圍：`tests/` 下新的同步測試（標 SCN-001～SCN-004），以暫存目錄合成部署樣態：未改過的舊副本（取自 repo 歷史版本）、改過的同名目錄、指向別處的 link、目錄內含 symlink、bot 自建技能、部署 `skills/` 殘留的 `tao-of-opencode`／`agent-browser`、指向內建目錄但目標已不存在的 link、retired-skills 已有同名備份。子程序執行 `scripts/sync-skills.mjs`。不提交正式部署的實際內容。
+- 相依：Task 1.2
+- 驗收編號：SCN-001～SCN-004（支援）
+- 完成判準：在現行 `sync-skills.mjs` 上執行，退役、建 link、清斷 link、索引列出 link 技能的案例失敗，失敗原因是目標行為缺失（不是語法或缺檔）；本來就成立的案例（例如客製目錄不被覆蓋）記下為何已綠。
+- 驗證：外迴圈與內迴圈同層，單迴圈合併（理由見測試策略）。期望的 link 目標與備份目錄名寫字面值，不在測試裡用同一段程式重算。
+- 狀態：📝 待實作
+- 證據：
 
 ### Phase 2 — 載入與移轉
-- `sync-skills.mjs` 改成退役舊副本、建 link、清斷 link、索引跟著 link 讀；manifest 產生（SCN-001～SCN-004）。
-- 既有的 `tests/skill-web-reading-upgrade.test.ts`、`tests/skill-browser-migration.test.ts` 依新行為改寫：web-reading 的升級案例改成「退役後建 link」，競態、symlink、備份碰撞的案例保留語意。改寫理由是核准行為已變更（TBD-3），每支被改的測試在 Task 證據裡列出原斷言與新斷言。
-- 驗收編號：SCN-001～SCN-004
+
+#### Task 2.1 — 通用的舊副本退役
+- 產出與範圍：`scripts/sync-skills.mjs` 的登記表與退役流程，取代 `retireBuiltinBrowser()`；刪掉複製迴圈與 `upgradeBuiltinWebReading()`；`.web-reading-new-*` 過期暫存清理保留。改寫 `tests/skill-web-reading-upgrade.test.ts`、`tests/skill-browser-migration.test.ts` 中因 TBD-3／TBD-6 而改變的斷言，競態、symlink、備份碰撞的語意保留。
+- 相依：Task 1.2、Task 1.3
+- 驗收編號：SCN-002（責任）、SCN-003（支援）
+- 完成判準：Task 1.3 的退役案例轉綠；兩個既有測試檔的每處改寫在證據列出原斷言、新斷言與理由，未受影響的案例原樣通過；變異檢查至少包括「拿掉 symlink 檢查」「備份已存在仍搬移」「不認第二個歷史版本」，各有測試失敗。
+- 驗證：沿用 Task 1.3 的紅燈；既有測試作回歸網。
 - 狀態：📝 待實作
+- 證據：
+
+#### Task 2.2 — 專案層建 link 與清斷 link
+- 產出與範圍：依 technical-analysis 決定 1 方案 D 的規則表，在第一個目標建 link、保留客製項目並警告、清掉指向內建目錄的斷 link；退役名稱不建 link；`EEXIST` 的並行處理。
+- 相依：Task 2.1
+- 驗收編號：SCN-001（責任）、SCN-003（責任）
+- 完成判準：Task 1.3 的建 link、客製保留、斷 link、退役名稱案例轉綠；兩個子程序同時執行同步時沒有警告、結果一致；變異檢查至少包括「覆蓋客製目錄」「刪掉指向別處的斷 link」「為退役名稱建 link」，各有測試失敗。
+- 驗證：沿用 Task 1.3 的紅燈。
+- 狀態：📝 待實作
+- 證據：
+
+#### Task 2.3 — 技能索引跟著 link 讀
+- 產出與範圍：`generateOpencodeAgentsMd()`、`generateSkillsSummaryMd()` 跟著 symlink 判斷、略過斷 link。
+- 相依：Task 2.2
+- 驗收編號：SCN-004（責任）
+- 完成判準：Task 1.3 的索引案例轉綠（link 技能與 `memoria-memory-sync` 這類外部 link 都列出，tao、agent-browser、superpowers 不出現）。
+- 驗證：沿用 Task 1.3 的紅燈。
+- 狀態：📝 待實作
+- 證據：
 
 ### Phase 3 — 技能內容與包裝命令
-- bmad v4.1.0、create-ts-cli、刪除 tao、memory／scheduler 文件（SCN-005 文件部分、SCN-006 內容、SCN-010 內容）。
-- 包裝命令、Dockerfile、`tests/docker/` 靜態守門（SCN-005）。
-- 驗收編號：SCN-005、SCN-006、SCN-010
+
+#### Task 3.1 — 技能內容：bmad v4.1.0、create-ts-cli、刪除 tao
+- 產出與範圍：`skills/bmad-astrology-expert/` 換成 Crape-Myrtle v4.1.0（排除 `tests/`）；新增 `skills/create-ts-cli/`（ts-cli-skill `52d1886` 原樣）；刪除 `skills/tao-of-opencode/`。
+- 相依：Task 1.2（舊版 manifest 須以改動前的內容產生）
+- 驗收編號：SCN-006（責任）、SCN-010（責任）
+- 完成判準：`diff -r --exclude=tests {Crape-Myrtle}/bmad-astrology-expert skills/bmad-astrology-expert` 與 `diff -r {ts-cli-skill 52d1886}/skills/create-ts-cli skills/create-ts-cli` 沒有輸出；`skills/` 底下沒有 `_wife_chart.js`、`tao-of-opencode`。映像內實跑屬 Task 5.1。
+- 驗證：內容搬移，無程式行為；以上述靜態比對作為等價證據。
 - 狀態：📝 待實作
+- 證據：
+
+#### Task 3.2 — memory、scheduler 技能文件
+- 產出與範圍：`skills/memory/SKILL.md`、`skills/scheduler/SKILL.md` 改用包裝命令、補齊子命令、Moltbot 改成 TeleNexus。
+- 相依：無（包裝命令名稱已在設計方案定案）
+- 驗收編號：SCN-005（支援）
+- 完成判準：`grep -rn "dist/tools\|Moltbot" skills/memory skills/scheduler` 沒有結果；兩份列出的子命令與 `src/tools/memory-cli.ts`、`src/tools/scheduler-cli.ts` 的 `.command(` 定義逐一相符（比對清單記入證據）。
+- 驗證：純文件；以靜態檢查作為等價證據。
+- 狀態：📝 待實作
+- 證據：
+
+#### Task 3.3 — 包裝命令與 Dockerfile
+- 產出與範圍：`scripts/telenexus-memory.sh`、`scripts/telenexus-scheduler.sh`；Dockerfile production stage 複製到 `/usr/local/bin/`；`tests/docker/` 的靜態守門（兩個包裝命令都被複製、內容先 `cd` 到 `${APP_PROJECT_DIR:-/app}` 再 `exec node dist/tools/…`）。
+- 相依：無
+- 驗收編號：SCN-005（責任）
+- 完成判準：靜態守門先紅後綠；主機上 `npm run build` 後，以 `APP_PROJECT_DIR` 指到 repo、cwd 在暫存目錄執行兩個包裝命令的 `--help`，exit 0。映像內實跑屬 Task 5.1。
+- 驗證：靜態守門是外迴圈的替代（映像實跑在 Task 5.1），主機實跑是底層行為。
+- 狀態：📝 待實作
+- 證據：
+
+#### Task 3.4 — 新內容的 manifest
+- 產出與範圍：以 Task 1.2 的方式為本次定案的 `bmad-astrology-expert`、`memory`、`scheduler`、`create-ts-cli` 產生 manifest 並登記。
+- 相依：Task 2.1、Task 3.1、Task 3.2
+- 驗收編號：SCN-002（支援）
+- 完成判準：Task 1.3 補一個案例：專案層有與新版完全相同的實體副本時被退役並換成 link，先紅後綠。
+- 驗證：沿用同步測試。
+- 狀態：📝 待實作
+- 證據：
 
 ### Phase 4 — bot 指引檔與安裝器
-- bot 指引檔獨立、compose 兩份、`release.yml`、`install.sh`（SCN-007、SCN-008）；升級時換掉 `skills/`（SCN-009）。
-- `scripts/test-installer-upgrade.sh` 補上：從舊版 bundle 升級後有 bot 指引檔、掛載來源存在、`skills/` 與新 bundle 相同、使用者狀態不變。
-- 驗收編號：SCN-007、SCN-008、SCN-009
+
+#### Task 4.1 — bot 指引檔獨立與 tao 區塊移除
+- 產出與範圍：新的 bot 指引檔（路徑實作時定，候選 `bot/AGENTS.md`），內容取自根目錄 `AGENTS.md` 的產品部分，memory 命令改用 `telenexus-memory`；根目錄 `AGENTS.md` 改成給開發 agent（保留 GitNexus 區塊、移除 tao 區塊）；`CLAUDE.md` 移除 tao 區塊。
+- 相依：Task 3.3
+- 驗收編號：SCN-007（責任）、SCN-005（支援）、SCN-008（支援）
+- 完成判準：`grep -n "tao:start\|Orchestrator 協議\|tao-of-opencode" AGENTS.md CLAUDE.md {bot 指引檔}` 沒有結果；bot 指引檔沒有 `gitnexus:start`、沒有 `dist/tools`。
+- 驗證：純文件；以靜態檢查作為等價證據。
 - 狀態：📝 待實作
+- 證據：
+
+#### Task 4.2 — compose、release.yml 改掛 bot 指引檔
+- 產出與範圍：兩份 compose 的掛載來源改成 bot 指引檔；`release.yml` 打包相同相對路徑；`tests/docker/` 守門：兩份 compose 的掛載來源一致且檔案存在於 repo，`release.yml` 複製了該檔。
+- 相依：Task 4.1
+- 驗收編號：SCN-008（責任）
+- 完成判準：守門先紅後綠；`compose-parity` 通過；在 repo 執行 `gitnexus analyze` 後 `git status` 只列根目錄 `AGENTS.md`、`CLAUDE.md`（執行後還原），bot 指引檔不變。
+- 驗證：靜態守門；gitnexus 一項是觀測，反向自檢：若 bot 指引檔仍是根目錄 `AGENTS.md`，analyze 會改到它。
+- 狀態：📝 待實作
+- 證據：
+
+#### Task 4.3 — install.sh：衝突清單與 skills/ 整個換掉
+- 產出與範圍：`scripts/install.sh` 衝突清單改成 bot 指引檔、`--upgrade` 解壓前移除舊的 `skills/`；`scripts/test-installer-upgrade.sh` 補上：舊部署的 `skills/` 含 bundle 沒有的目錄、升級後 `skills/` 與 bundle 相同、bot 指引檔存在、`.env`／`ai-config.yaml`／`data/`／`workspace/` 不變、舊的根目錄 `AGENTS.md` 留在原處。
+- 相依：Task 4.2
+- 驗收編號：SCN-009（責任）、SCN-008（支援）
+- 完成判準：`npm run test:installer` 先以新案例取得紅燈（殘留目錄還在），改完後 exit 0。
+- 驗證：安裝器測試是外迴圈，單迴圈合併：安裝器沒有另外的單元層。
+- 狀態：📝 待實作
+- 證據：
 
 ### Phase 5 — 實地驗證、常青文件與交付檢查
-- 分支映像，`--network none`、假的 `TELEGRAM_TOKEN`、資料與 workspace 指到暫存目錄，不碰正式部署：
-  1. 以正式部署目錄的複本（只取 `skills/`、`workspace/.opencode/skills`、compose 與 bundle 檔，不含 `.env`、`data/`）模擬 `install.sh --upgrade` 後啟動同步，`opencode debug skill`（cwd 為 `/app/workspace`）的清單與預期完全相同。對照組：同一份複本在 v2.41.0 映像上的清單（21 個，含 tao 與 superpowers），證明判準分得出差異。
-  2. cwd 為 `/app/workspace`，執行 `telenexus-memory stats`、`telenexus-scheduler list`，exit 0。
-  3. 在 `/app/skills/bmad-astrology-expert` 執行 `node scripts/generate_chart.js --year 1980 --month 12 --day 28 --hour 午 --gender male | node scripts/render_chart_grid.js`，exit 0、輸出方盤。
-- 常青文件：`docs/installation.md`（技能位置、退役與客製警告、`skills/` 整個換掉）、`docs/runtime-boundary-and-security.md`（builtin skills 段落）、`CLAUDE.md`（Configuration、Key Modules、產品內容分界）、`docs/agents/project.md`。
-- 交付檢查：`npm run build`、`npm run test`（核對 `# tests` 與測試檔數，L-01）、`npm run lint`、`npm run test:installer` 都 exit 0。
-- 驗收編號：全部
+
+#### Task 5.1 — 分支映像與部署複本的實地驗證
+- 產出與範圍：完成證據（去敏）。分支映像，`--network none`、假的 `TELEGRAM_TOKEN`、資料與 workspace 在暫存目錄，不碰正式部署。
+  1. 以正式部署的 `skills/`、`workspace/.opencode/skills` 複本（不含 `.env`、`data/`）模擬升級後的部署目錄，在容器內執行同步，cwd 為 `/app/workspace` 跑 `opencode debug skill`：內建經由 link 載入，`kb-retriever`、`stock-analysis`、`memoria-memory-sync` 保留，沒有 tao、superpowers、agent-browser。再同步一次沒有變動。對照組：同一份複本在 v2.41.0 映像上的清單（21 個）。
+  2. cwd 為 `/app/workspace` 執行 `telenexus-memory stats`、`telenexus-scheduler list`，exit 0，讀暫存 `DB_PATH` 的資料庫。
+  3. 在 `/app/skills/bmad-astrology-expert` 執行 `node scripts/generate_chart.js --year 1980 --month 12 --day 28 --hour 午 --gender male | node scripts/render_chart_grid.js`，exit 0、輸出方盤；`create-ts-cli` 出現在第 1 項的清單。
+  4. 以 Task 1.1 的守門在分支映像再跑一次。
+- 相依：Phase 2～4 全部
+- 驗收編號：SCN-001、SCN-002、SCN-003、SCN-005、SCN-006、SCN-009、SCN-010（支援）；風險證據（責任）
+- 完成判準：四項都符合預期，對照組與分支映像的差異如預期。
+- 驗證：觀測式驗收；反向自檢見測試策略。
 - 狀態：📝 待實作
+- 證據：
+
+#### Task 5.2 — 常青文件與交付檢查
+- 產出與範圍：`docs/installation.md`、`docs/runtime-boundary-and-security.md`、`CLAUDE.md`（Configuration、Key Modules、Common Commands 若新增腳本）、`docs/agents/project.md`（產品內容分界的新路徑）。
+- 相依：Task 5.1
+- 驗收編號：交付
+- 完成判準：文件描述 symlink 方式、退役與客製警告、`skills/` 整個換掉、bot 指引檔路徑，不宣稱正式部署已套用；`npm run build`、`npm run test`（核對 `# tests` 與測試檔數，L-01）、`npm run lint`、`npm run test:installer` 都 exit 0。
+- 驗證：文件為等價證據；四個命令的輸出摘要記入證據。
+- 狀態：📝 待實作
+- 證據：
 
 ## 測試策略
 

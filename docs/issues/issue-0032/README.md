@@ -178,7 +178,7 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 ```
 
 ## Gherkin 核准紀錄
-- **核准 commit**: 待提交
+- **核准 commit**: 6e44acf
 - **核准來源**: 2026-12-02 使用者對當時的 SCN-001～SCN-007 草案回答「1. 核准」。同日因 TBD-1、TBD-3、TBD-4、TBD-6 修訂規格後，使用者對 SCN-001～SCN-010 回答「核准」。
 
 全部 Scenario 於 2026-12-02 核准
@@ -207,6 +207,12 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | TBD-4 | ts-cli-skill 怎麼收錄 | 已解決：2026-12-02 使用者選「照原樣收進」 | SCN-010 |
 | TBD-5 | 修訂後的 SCN-001～SCN-010 等待使用者核准 | 已解決：2026-12-02 使用者回答「核准」 | 全部 |
 | TBD-6 | 內建技能用 skills.paths 還是 symlink 接上 | 已解決：2026-12-02 使用者回答「改用 symlink」；代價是從主機看 workspace 會有指向容器路徑的 link、內建技能移除後要清斷 link，見 technical-analysis 決定 1 方案 D | SCN-001、SCN-003、SCN-004 |
+
+## Gate 豁免紀錄
+
+| 日期 | 豁免項目 | 使用者原話 | 殘餘風險 |
+|---|---|---|---|
+| 2026-12-02 | 不開 PR，改在 feat/issue-0032-builtin-skills 分支由獨立 subagent 本機審查 | 「2. 好」（回答交付方式：分支加本機獨立審查、不開 PR） | 審查與合併只在本機，GitHub 上沒有 PR 紀錄；repo 沒有 CI，本機實跑輸出是唯一測試證據 |
 
 ## Timeline
 
