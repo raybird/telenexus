@@ -149,7 +149,7 @@ UI API 唯讀，啟動要求資料根目錄已初始化；容器根檔案系統�
 
 - 認證：named volume `opencode_auth` 掛 `/home/node/.local/share/opencode`，**不讀 host `~/.local/share/opencode`**。
 - 全域設定：named volume `opencode_config` 掛 `/home/node/.config/opencode`，**持久化**「agent 內部安裝的 skill」與全域設定，重建不消失。
-- builtin skills 由 `scripts/sync-skills.mjs` 依 `OPENCODE_SKILLS_DIRS` 同步到兩處：專案層 `/app/workspace/.opencode/skills`（保證載入）+ 全域層 `/home/node/.config/opencode/skills`（seed 持久化）。
+- builtin skills（2026-12-02 起，issue 0032）：`scripts/sync-skills.mjs` 只在 `OPENCODE_SKILLS_DIRS` 的第一個目標（專案層 `/app/workspace/.opencode/skills`）建 symlink 指向唯讀的 `/app/skills/{name}`，不再複製；opencode 的優先順序是專案層 > `skills.paths` > 全域層，專案層的 link 蓋過全域層留下的舊副本。與已出貨版本相同的舊副本在兩個目標都移到 `retired-skills/`。bot 可寫 workspace，但 link 的目標是唯讀掛載，改不到內建技能本身。
 
 ### 其他放行旗標
 

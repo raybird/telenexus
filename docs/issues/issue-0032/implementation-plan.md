@@ -279,8 +279,13 @@
 - 驗收編號：SCN-001、SCN-002、SCN-003、SCN-005、SCN-006、SCN-009、SCN-010（支援）；風險證據（責任）
 - 完成判準：四項都符合預期，對照組與分支映像的差異如預期。
 - 驗證：觀測式驗收；反向自檢見測試策略。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成（2026-12-02）
+- 證據：[evidence/step5-1-field-verification.md](./evidence/step5-1-field-verification.md)
+  - 1：對照組 v2.41.0 載入 21 個；分支映像 10 個，沒有 tao、superpowers、agent-browser、`kb-retriever`，`create-ts-cli` 經由 link 載入；部署自建的技能原地不動。第 1 次同步 `linked=1, retired=14, kept=0`、沒有警告，第 2 次全為 0。另加部署殘留的 `agent-browser`、`tao-of-opencode` 到 `/app/skills` 時結果相同。
+  - 2：cwd `/app/workspace` 下兩個包裝命令 exit 0，資料庫在暫存 `DB_PATH`。
+  - 3：唯讀 `/app/skills/bmad-astrology-expert` 的排盤管線 exit 0、輸出方盤。
+  - 4：`check-opencode-skill-loading.sh` 在分支映像三項 ✓。
+  - 順帶更正：技術分析把 superpowers 寫成 11 份 SKILL.md，實際 10 份，多算的是 opencode 內建的 `customize-opencode`。
 
 #### Task 5.2 — 常青文件與交付檢查
 - 產出與範圍：`docs/installation.md`、`docs/runtime-boundary-and-security.md`、`CLAUDE.md`（Configuration、Key Modules、Common Commands 若新增腳本）、`docs/agents/project.md`（產品內容分界的新路徑）。
@@ -288,8 +293,13 @@
 - 驗收編號：交付
 - 完成判準：文件描述 symlink 方式、退役與客製警告、`skills/` 整個換掉、bot 指引檔路徑，不宣稱正式部署已套用；`npm run build`、`npm run test`（核對 `# tests` 與測試檔數，L-01）、`npm run lint`、`npm run test:installer` 都 exit 0。
 - 驗證：文件為等價證據；四個命令的輸出摘要記入證據。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - `docs/installation.md`：bundle 內容與檔案所有權改成 `bot/AGENTS.md`、`skills/` 整個換掉；新增「內建技能與 bot 指引檔（issue 0032）」一節（symlink、主機上看是斷 link、退役、客製保留與警告文字、改用內建版本的方法、舊根目錄 `AGENTS.md` 留在原處、包裝命令）；「網頁工具切換邊界」裡 agent-browser／web-reading 的專用升級段落改為指向新節。開頭寫「適用含 issue 0032 的版本」，沒有宣稱正式部署已套用。
+  - `docs/runtime-boundary-and-security.md`：builtin skills 一行改寫為只在專案層建 link、指向唯讀 `/app/skills`、兩個目標都退役舊副本。
+  - `CLAUDE.md`：Configuration 的 `skills/` 改寫（link、退役、客製保留、manifest 重產與 squash／rebase 的限制、`skills/package.json`、包裝命令），新增 `bot/AGENTS.md` 一行；`npm run dev` 註解改為建 link；opencode pin 一段加上升版前跑 `check-opencode-skill-loading.sh`；拿掉 web-reading 專用升級的描述。Common Commands 沒加新命令：`build-skill-manifests.mjs` 與檢查腳本只在上述兩處情境用到，寫在情境旁。
+  - `docs/agents/project.md`：產品內容改成 `bot/AGENTS.md` 與 `skills/`，開發 agent 的規則加上根目錄 `AGENTS.md`。
+  - 交付檢查（2026-12-02，`43e667f` 加上本次文件修改）：`npm run build` exit 0；`npm run test` `# tests 1015`、`# pass 1015`、`# fail 0`，測試檔 111 個（`find tests -name '*.test.ts'`）；`npm run lint` exit 0；`npm run test:installer` `installer upgrade checks passed`；`build-skill-manifests.mjs --check` 一致（9 個技能）。
 
 ## 測試策略
 
@@ -306,9 +316,9 @@ Phase 5 第 1 項是觀測式驗收。反向自檢：移轉沒生效時，專案
 
 ## 檢查清單
 
-- [ ] opencode 行為測試在分支映像通過
-- [ ] 既有兩個測試檔的每處改寫都有原斷言、新斷言與理由
-- [ ] 部署端自行安裝的技能（`stock-analysis`、`skill-linker`、`memoria-memory-sync`）在實地驗證中原封不動
-- [ ] `_wife_chart.js` 不在 `skills/`，也不在任何會被載入的位置（退到 `retired-skills/` 備份裡是預期結果）
-- [ ] 證據檔已去敏（本機絕對路徑、Telegram ID、token、完整容器 ID），fixture 不含部署的私人內容
-- [ ] 常青文件已更新，不宣稱正式部署已套用
+- [x] opencode 行為測試在分支映像通過
+- [x] 既有兩個測試檔的每處改寫都有原斷言、新斷言與理由
+- [x] 部署端自行安裝的技能（`stock-analysis`、`skill-linker`、`memoria-memory-sync`）在實地驗證中原封不動
+- [x] `_wife_chart.js` 不在 `skills/`，也不在任何會被載入的位置（退到 `retired-skills/` 備份裡是預期結果）
+- [x] 證據檔已去敏（本機絕對路徑、Telegram ID、token、完整容器 ID），fixture 不含部署的私人內容
+- [x] 常青文件已更新，不宣稱正式部署已套用

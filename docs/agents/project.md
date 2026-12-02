@@ -8,7 +8,7 @@
 
 ### 產品內容與開發工具的分界
 
-- 根目錄 `AGENTS.md` 與 `skills/` 是產品內容：compose 把 `AGENTS.md` 掛進 bot 的 workspace，兩者都隨 release bundle 出貨。開發 agent 的規則寫在 `CLAUDE.md` 與 `docs/agents/`。
+- `bot/AGENTS.md` 與 `skills/` 是產品內容：compose 把 `bot/AGENTS.md` 掛成 bot workspace 的 `AGENTS.md`，兩者都隨 release bundle 出貨。開發 agent 的規則寫在根目錄 `AGENTS.md`、`CLAUDE.md` 與 `docs/agents/`；根目錄 `AGENTS.md` 的 GitNexus 區塊由 `gitnexus analyze` 改寫。
 - `docker-compose.yml`（開發）與 `docker-compose.release.yml`（bundle 範本）是兩份獨立檔案，服務設定兩份一起改。`tests/docker/compose-parity.test.ts` 要求兩者只差在 `build:` 與 `image:`，開發專用的設定放 `docker-compose.dev.yml`。
 - `workspace/`、`data/`、`ai-config.yaml`、`.env` 是執行期狀態，範圍見 `.gitignore`。
 

@@ -70,13 +70,14 @@ GitHub：[#32](https://github.com/raybird/telenexus/issues/32)
 src/core/opencode.ts                 # 不可觸及：不注入技能設定
 scripts/
 ├── sync-skills.mjs                  # 可改：退役舊副本、建 link、清斷 link、索引跟著 link 讀
-├── retired-agent-browser.json       # 保留：登記為 agent-browser 的已出貨版本
-├── retired-web-reading.json         # 保留：登記為 web-reading 的已出貨版本
+├── retired-agent-browser.json       # 保留：同步不再讀取（內容已併入 manifest）
+├── retired-web-reading.json         # 保留：同步不再讀取；tests/web-reading-skill.test.ts 仍讀它
 ├── builtin-skill-manifests/         # 新增：每個內建技能歷來版本的 manifest（build-skill-manifests.mjs 從 git 歷史產生）
 ├── build-skill-manifests.mjs        # 新增
 ├── check-opencode-skill-loading.sh  # 新增：opencode 技能載入行為的守門
 ├── telenexus-memory.sh              # 新增
 ├── telenexus-scheduler.sh           # 新增
+├── test-installer-upgrade.sh        # 可改：實際跑一次本機 bundle 的 --upgrade
 └── install.sh                       # 可改：升級時整個換掉 skills/；衝突清單換成 bot 指引檔的新路徑
 skills/
 ├── package.json                     # 新增：skills/ 底下的 .js 以 CommonJS 執行（見技術分析「實作發現」）
@@ -87,12 +88,12 @@ skills/
 ├── scheduler/SKILL.md               # 可改
 └── rag-skill/ skill-creator/ web-reading/   # 不可觸及
 src/tools/                           # 不可觸及：CLI 行為不變
-Dockerfile                           # 可改：production stage 複製兩個包裝命令
+Dockerfile                           # 可改：base stage 複製兩個包裝命令（production 是 FROM base）
 .gitignore                           # 可改：放行 skills/**/data/
 docker-compose.yml、docker-compose.release.yml   # 可改：bot 指引檔的掛載來源，兩份同步
 .github/workflows/release.yml        # 可改：bundle 帶新的 bot 指引檔
 AGENTS.md                            # 可改：只給開發 agent，移除 tao 區塊
-（新路徑）bot 指引檔                 # 新增：由根目錄 AGENTS.md 的產品內容移來，不含 GitNexus、tao 區塊，memory 命令改用包裝命令
+bot/AGENTS.md                        # 新增：由根目錄 AGENTS.md 的產品內容移來，不含 GitNexus、tao 區塊，memory 命令改用包裝命令
 CLAUDE.md                            # 可改：移除 tao 區塊；技能同步、產品內容分界的說明
 docs/agents/project.md               # 可改：「產品內容與開發工具的分界」改成新路徑
 tests/                               # 新增與修改：退役、建 link、索引、包裝命令、安裝器
@@ -211,6 +212,7 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | TBD-4 | ts-cli-skill 怎麼收錄 | 已解決：2026-12-02 使用者選「照原樣收進」 | SCN-010 |
 | TBD-5 | 修訂後的 SCN-001～SCN-010 等待使用者核准 | 已解決：2026-12-02 使用者回答「核准」 | 全部 |
 | TBD-6 | 內建技能用 skills.paths 還是 symlink 接上 | 已解決：2026-12-02 使用者回答「改用 symlink」；代價是從主機看 workspace 會有指向容器路徑的 link、內建技能移除後要清斷 link，見 technical-analysis 決定 1 方案 D | SCN-001、SCN-003、SCN-004 |
+| TBD-7 | 分支以什麼方式併入 main | 待確認：manifest 的版本 id 是本分支的提交 SHA，squash 或 rebase 合併後要在 main 重跑 `node scripts/build-skill-manifests.mjs` 並提交，fast-forward 或 merge commit 不用；合併時由使用者決定 | SCN-002（合併後 `tests/skill-builtin-links.test.ts` 的 manifest 一致性測試會失敗） |
 
 ## Gate 豁免紀錄
 
@@ -226,11 +228,10 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | 2026-12-02 | 規格修訂：內建技能改以 symlink 接上 /app/skills（TBD-3、TBD-6）、bot 指引檔獨立（TBD-1）、新增 create-ts-cli（TBD-4），規模由 Medium 改為 Large |
 | 2026-12-02 | 使用者核准修訂後的 SCN-001～SCN-010 |
 | 2026-12-02 | 規格措辭修訂：SCN-003 的例子由 kb-retriever 改為 stock-analysis。Task 1.2 比對確認 kb-retriever 是內建 rag-skill 在 7e60af6 的舊版，規則與結果判定不變 |
-| 2026-12-02 | 開始實作；Task 1.1～2.3 完成（483a811） |
 | 2026-12-02 | Task 3.1 實作發現兩個會讓 SCN-006 在部署失敗的問題：`.gitignore` 的 `data/` 擋掉 bmad 的 `assets/data/`；link 接上 `/app/skills` 後 bmad 的 CommonJS 腳本落在 `/app/package.json` 的 `type: module` 底下。以放行規則與 `skills/package.json` 修正，驗收不變 |
 
 ---
 **建立日期**: 2026-12-02  
 **分級**: Large  
 **風險**: Medium\
-**狀態**: 實作中
+**狀態**: 審查中

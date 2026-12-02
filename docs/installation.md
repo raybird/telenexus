@@ -1,6 +1,6 @@
 # 安裝與升級指南
 
-> 最後更新：2026-10-04
+> 最後更新：2026-12-02
 
 TeleNexus 提供兩種安裝方式：**一鍵安裝**（下載預建映像，推薦）與**從原始碼安裝**（開發用，見 README）。本文說明一鍵安裝的機制、升級與回滾。
 
@@ -10,14 +10,14 @@ TeleNexus 提供兩種安裝方式：**一鍵安裝**（下載預建映像，推
   - `ghcr.io/raybird/telenexus`（主服務、agent-runner、tunnel-manager 共用）
   - `ghcr.io/raybird/telenexus-memoria`（記憶服務）
 - Release 同時附上 `telenexus-docker-<版本>.tar.gz` **部署 bundle**，內含：
-  `docker-compose.yml`（映像已釘版）、`.env.example`、`ai-config.example.yaml`、`AGENTS.md`、`skills/`、`scripts/install.sh`
+  `docker-compose.yml`（映像已釘版）、`.env.example`、`ai-config.example.yaml`、`bot/AGENTS.md`、`skills/`、`scripts/install.sh`
 - `install.sh` 把 bundle 解到當前目錄並初始化使用者狀態；啟動只需 `docker compose pull`，**本機不需要 Node.js、不需要建置**
 
 ### 檔案所有權劃分
 
 | 類別 | 檔案 | 升級時 |
 |---|---|---|
-| 部署檔（release 擁有） | `docker-compose.yml`、`skills/`、`AGENTS.md`、`*.example*` | 隨 bundle 覆蓋更新 |
+| 部署檔（release 擁有） | `docker-compose.yml`、`skills/`、`bot/AGENTS.md`、`*.example*` | 隨 bundle 覆蓋更新；`skills/` 整個換掉 |
 | 使用者狀態（永不觸碰） | `.env`、`ai-config.yaml`、`data/`、`workspace/`、named volumes | 完整保留 |
 
 ## 安裝
@@ -104,6 +104,16 @@ curl -fsSL https://raw.githubusercontent.com/raybird/telenexus/main/scripts/inst
 
 `--upgrade` 會重新下載最新 bundle 覆蓋部署檔（`.env`、`ai-config.yaml`、`data/`、`workspace/` 完整保留），然後 `docker compose pull` 拉新映像並 `--force-recreate` 換上。
 
+### 內建技能與 bot 指引檔（issue 0032）
+
+適用含 issue 0032 的版本。內建技能不再複製到 workspace：啟動時在 `workspace/.opencode/skills/` 為每個內建技能建 symlink，指向容器內唯讀的 `/app/skills/{name}`（部署目錄的 `skills/`），內建技能永遠是 bundle 的版本。從主機看，這些 link 指向容器路徑，在主機上是斷的，屬正常現象。
+
+- **升級時 `skills/` 整個換掉**：`install.sh --upgrade`（或 `--force`）先確認 bundle 含 `skills/`，再刪掉舊的 `skills/` 解壓。bundle 已移除的技能（例如 `agent-browser`、`tao-of-opencode`）不會留下。
+- **舊副本退役**：`workspace/.opencode/skills/` 與全域層 `~/.config/opencode/skills/` 裡，與某個已出貨版本完全相同的副本移到上層的 `retired-skills/{name}-{版本}`（log `Retired builtin …`），專案層再換成 link。內建技能移除後留下、指向 `/app/skills` 的斷 link 會刪掉；已退役的技能名稱一律不建 link。
+- **客製內容保留**：內容改過、多了檔案或目錄、目錄裡有 symlink、指向別處的 link、或 `retired-skills/` 已有同名備份時，原地保留並警告「它取代了內建版本；請人工比對 /app/skills/{name}」（全域層的寫「專案層的內建版本優先」）。要改用內建版本，把那個目錄移走後重啟即可。名稱與內建技能不同的技能（自行安裝或 bot 建立的）完全不動。
+- **bot 指引檔**：compose 掛的是 `bot/AGENTS.md`。舊部署根目錄的 `AGENTS.md` 升級後不再被掛載，留在原處，可自行刪除；要調整 bot 的指引請改 `bot/AGENTS.md`，下次升級會被 bundle 覆蓋。
+- **記憶與排程 CLI**：映像內建 `telenexus-memory`、`telenexus-scheduler`，在容器內任何目錄都能執行，例如 `docker compose exec agent-runner telenexus-scheduler list`。
+
 ### 模型面板與 tunnel-manager（issue 0030）
 
 升級到含 issue 0030 的版本後，compose 多一個 `tunnel-manager` 服務與 `tunnel_key` named volume，`up -d` 會一起建立，不需要改 `.env`：
@@ -181,9 +191,7 @@ Compose 預設啟用語意搜尋。第一次啟用時 Memoria 會在背景為歷
 
 部署切換需維護者另行核准，本次開發不自動操作正式環境：
 
-技能同步啟動時會比對舊內建 `agent-browser` 的完整 10 檔 SHA-256 與目錄集合；完全相同且無 symlink 者，從各 `OPENCODE_SKILLS_DIRS` 移至其父目錄的 `retired-skills/agent-browser-04f5f2d`，保留完整備份但退出預設技能探索。重跑不新增備份，也不從升級解壓殘留的唯讀 source 重新同步舊技能。
-
-有客製內容、額外檔案／目錄、symlink 或既有備份碰撞時，原地保留並警告「無法自動遷移／備份已存在，舊後端不可用」；客製舊技能仍可能被載入，維護者應自行評估改寫，不把保留等同新後端可執行。其他位置的副本與自訂 OpenCode skill paths 不會被自動掃描或刪除。2026-11-12（issue 0024）：`web-reading` 有新版（加入 Moli 一層）。各 `OPENCODE_SKILLS_DIRS` 裡的 `web-reading` 與已出貨的舊版（`718cc8b`，`SKILL.md` 的 SHA-256 `03821d8d…`）完全相同、沒有 symlink 時，移到 `retired-skills/web-reading-718cc8b` 並換上新版；已經是新版就不動。有客製內容、額外檔案／目錄、symlink 或備份已存在時，原地保留並警告「新版網頁閱讀指引未套用」，維護者需自行比對 `/app/skills/web-reading/SKILL.md`。換新途中失敗（例如磁碟寫滿）時警告「web-reading 未升級，保留原本的版本」：舊版留在原處、不留下寫到一半的檔案，其他技能照常同步，下次啟動會再試。2026-11-13（issue 0026）：telenexus 與 agent-runner 同時第一次升級時，先換上新版的那個服務印 `Upgraded builtin web-reading`，另一個安靜結束，不再誤報「新版網頁閱讀指引未套用」。換新途中行程被殺時，`retired-skills/` 底下會留下 `.web-reading-new-` 開頭的暫存目錄；啟動時刪除最後修改超過 1 小時的這類目錄（印 `Removed stale web-reading staging`），其他名稱、檔案與路徑含 symlink 的 `retired-skills` 都不動。
+技能同步對舊內建 `agent-browser` 的退役與保留規則，自 issue 0032 起併入一般的內建技能退役，見「[內建技能與 bot 指引檔](#內建技能與-bot-指引檔issue-0032)」；它的備份仍是 `retired-skills/agent-browser-04f5f2d`。客製舊技能仍可能被載入，維護者應自行評估改寫，不把保留等同新後端可執行。
 
 1. 排空聊天與排程工作，記錄原映像／Compose 配置及程序基線。
 2. 備份部署設定、workspace 技能與 OpenCode volumes；保留認證、文字 session、排程及 Memoria 資料。
