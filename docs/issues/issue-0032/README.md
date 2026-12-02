@@ -28,6 +28,8 @@ GitHub：[#32](https://github.com/raybird/telenexus/issues/32)
 
 ## 現況
 
+**現行 review**: review-03f3a72.md
+
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
 | GitHub issue #32 | `gh issue view 32 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-02 |
@@ -234,4 +236,4 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 **建立日期**: 2026-12-02  
 **分級**: Large  
 **風險**: Medium\
-**狀態**: 審查中
+**狀態**: 審查通過（review-03f3a72）
