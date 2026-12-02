@@ -108,7 +108,7 @@ curl -fsSL https://raw.githubusercontent.com/raybird/telenexus/main/scripts/inst
 
 適用含 issue 0032 的版本。內建技能不再複製到 workspace：啟動時在 `workspace/.opencode/skills/` 為每個內建技能建 symlink，指向容器內唯讀的 `/app/skills/{name}`（部署目錄的 `skills/`），內建技能永遠是 bundle 的版本。從主機看，這些 link 指向容器路徑，在主機上是斷的，屬正常現象。
 
-- **升級時 `skills/` 整個換掉**：`install.sh --upgrade`（或 `--force`）先確認 bundle 含 `skills/`，再刪掉舊的 `skills/` 解壓。bundle 已移除的技能（例如 `agent-browser`、`tao-of-opencode`）不會留下。
+- **升級時 `skills/` 整個換掉**：`install.sh --upgrade`（或 `--force`）先確認目前目錄的 `docker-compose.yml` 是 TeleNexus 部署、bundle 含 `skills/`，再清空 `skills/` 的內容後解壓。目錄本身保留，執行中的容器在拉映像期間仍讀得到內建技能。bundle 已移除的技能（例如 `agent-browser`、`tao-of-opencode`）不會留下。
 - **舊副本退役**：`workspace/.opencode/skills/` 與全域層 `~/.config/opencode/skills/` 裡，與某個已出貨版本完全相同的副本移到上層的 `retired-skills/{name}-{版本}`（log `Retired builtin …`），專案層再換成 link。內建技能移除後留下、指向 `/app/skills` 的斷 link 會刪掉；已退役的技能名稱一律不建 link。
 - **客製內容保留**：內容改過、多了檔案或目錄、目錄裡有 symlink、指向別處的 link、或 `retired-skills/` 已有同名備份時，原地保留並警告「它取代了內建版本；請人工比對 /app/skills/{name}」（全域層的寫「專案層的內建版本優先」）。要改用內建版本，把那個目錄移走後重啟即可。名稱與內建技能不同的技能（自行安裝或 bot 建立的）完全不動。
 - **bot 指引檔**：compose 掛的是 `bot/AGENTS.md`。舊部署根目錄的 `AGENTS.md` 升級後不再被掛載，留在原處，可自行刪除；要調整 bot 的指引請改 `bot/AGENTS.md`，下次升級會被 bundle 覆蓋。

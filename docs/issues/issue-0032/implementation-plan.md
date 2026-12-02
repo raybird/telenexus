@@ -301,6 +301,17 @@
   - `docs/agents/project.md`：產品內容改成 `bot/AGENTS.md` 與 `skills/`，開發 agent 的規則加上根目錄 `AGENTS.md`。
   - 交付檢查（2026-12-02，`43e667f` 加上本次文件修改）：`npm run build` exit 0；`npm run test` `# tests 1015`、`# pass 1015`、`# fail 0`，測試檔 111 個（`find tests -name '*.test.ts'`）；`npm run lint` exit 0；`npm run test:installer` `installer upgrade checks passed`；`build-skill-manifests.mjs --check` 一致（9 個技能）。
 
+### 審查後修正（review-03f3a72，2026-12-02）
+
+使用者對建議的結論見 README 待確認事項 TBD-8～TBD-14。修正與證據：
+
+- S1（TBD-8）：`scripts/sync-skills.mjs` 改名到備份失敗時不再列舉錯誤碼，改以 `settledElsewhere()` 判斷原處是否已由另一個服務處理（搬走或換成 link）。新增 `tests/skill-web-reading-upgrade.test.ts`「AC-1 B 改名到備份之前，A 已退役並換成 link」：以 `--import` 掛勾在 B 的 `renameSync` 之前跑完整個 A，舊程式失敗於 `web-reading 未處理…EISDIR`，修正後通過。三個測試檔的並行案例連跑 10 次全過。
+- S3（TBD-10）：`handleSkill()` 建 link 只看來源有沒有該技能（`inSource`），目前版本以 `fs.realpathSync` 後的路徑掃描、讀不到時只略過「與目前版本相同」的判斷。新增 `tests/skill-builtin-links.test.ts`「BUILTIN_SKILLS_DIR 經過 symlink、內建技能裡含 symlink」：舊程式不建 link 而失敗，修正後通過。
+- S2（TBD-9）：`scripts/install.sh` 改成 `docker-compose.yml` 含 `ghcr.io/raybird/telenexus` 才動 `skills/`，以 `find skills -mindepth 1 -delete` 清空內容（`skills` 是 symlink 時只刪 link），目錄本身保留。`scripts/test-installer-upgrade.sh` 新增：升級前後 `skills/` 的 inode 相同；目前目錄的 compose 不是 TeleNexus 部署時中止、不動它的 `skills/`。舊 `install.sh` 失敗於 inode 檢查；變異檢查：改回 `rm -rf skills` → inode 檢查失敗，拿掉部署目錄檢查 → 「不是 TeleNexus 部署時 --upgrade 應中止」失敗。
+- N1、N2、N4、N6（TBD-12）：刪除 `scripts/retired-agent-browser.json`；已退役技能「備份已存在」併入 `keep()`，訊息改為「備份 {路徑} 已存在」（agent-browser 仍是「無法自動遷移…舊瀏覽器後端不可用」）；`CLAUDE.md` dev 容器一句改寫為包裝命令；安裝器測試補一次全新安裝實跑（空目錄、沒有 tty：有 `docker-compose.yml`、`bot/AGENTS.md`、`.env`、`ai-config.yaml`，`skills/` 與 bundle 相同，沒有呼叫 `docker compose up`）。
+- 文件：`docs/installation.md` 的升級一項改寫為清空內容、目錄保留、部署目錄檢查。
+- 交付檢查：`npm run test` `# tests 1017`、`# pass 1017`、`# fail 0`，測試檔 111 個；`npm run lint` exit 0；`npm run test:installer` 通過；`build-skill-manifests.mjs --check` 一致。
+
 ## 測試策略
 
 | 驗收 | 層級 | 方式 |

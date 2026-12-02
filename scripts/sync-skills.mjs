@@ -154,11 +154,12 @@ function createBuiltinLink(candidate, name) {
  * telenexus 與 agent-runner 會同時執行本腳本：搬移或建 link 撞到另一個服務已完成的結果時安靜結束，
  * 警告前再看一次原處，另一個服務已處理就不警告（沿用 issue 0026 AC-1 的判斷）。
  */
-function handleSkill(targetDir, name, entry, current, isPrimary) {
+function handleSkill(targetDir, name, entry, current, inSource, isPrimary) {
   const candidate = path.join(targetDir, name);
   const retired = entry?.retired === true;
-  // 已退役的技能沒有目前版本（current 為 null），所以不會建 link。
-  const linkable = isPrimary && current !== null;
+  // 建 link 只看來源有沒有這個技能；current（目前版本的雜湊）只用來認出與目前版本相同的副本，
+  // 來源掃描失敗（例如技能裡含 symlink）也照樣建 link（2026-12-02 審查 S3）。
+  const linkable = isPrimary && inSource && !retired;
   const builtinPath = path.join(sourceDir, name);
   const backupPrefix = path.join(retiredSkillsDir(targetDir), `${name}-`);
   const settledElsewhere = () => {
@@ -194,20 +195,14 @@ function handleSkill(targetDir, name, entry, current, isPrimary) {
     case 'shipped': {
       const backupPath = `${backupPrefix}${state.id}`;
       if (pathHasSymlink(retiredSkillsDir(targetDir))) return keep(keepMessage('的備份位置含 symlink，'));
-      if (fs.existsSync(backupPath)) {
-        if (retired) {
-          if (settledElsewhere()) return null;
-          console.warn(`[SkillSync] ${name} 備份已存在，保留 ${candidate} 與 ${backupPath}。${RETIRED_NOTES[name] || ''}`);
-          return 'kept';
-        }
-        return keep(keepMessage(`的備份已存在（${backupPath}），`));
-      }
+      if (fs.existsSync(backupPath)) return keep(keepMessage(`備份 ${backupPath} 已存在，`));
       ensureDir(path.dirname(backupPath));
       try {
         fs.renameSync(candidate, backupPath);
       } catch (error) {
-        // ENOENT：另一個服務已搬走；ENOTEMPTY／EEXIST：另一個服務已完成備份。
-        if (isMissing(error) || error.code === 'ENOTEMPTY' || error.code === 'EEXIST') return null;
+        // 另一個服務在檢查之後先完成了：原處已搬走（ENOENT）或已換成 link（改名到既有備份得到 EISDIR）。
+        // 錯誤碼隨交錯與平台而不同，一律以原處的現況判斷（2026-12-02 審查 S1）。
+        if (settledElsewhere()) return null;
         throw error;
       }
       console.log(`[SkillSync] Retired builtin ${name} copy: ${backupPath}`);
@@ -279,12 +274,20 @@ function syncBuiltinSkills() {
   const counts = { linked: 0, retired: 0, kept: 0 };
   for (const name of names) {
     const entry = registry.get(name);
+    const inSource = available.has(name);
     let current = null;
-    if (available.has(name) && entry?.retired !== true) current = scanDirectory(path.join(sourceDir, name)) || null;
+    // 以真實路徑掃描：來源路徑經過 symlink（開發機常見）不影響比對。
+    if (inSource && entry?.retired !== true) {
+      try {
+        current = scanDirectory(fs.realpathSync(path.join(sourceDir, name)));
+      } catch {
+        // 讀不到目前版本只影響「與目前版本相同」的判斷，已登記的版本照常比對。
+      }
+    }
     for (const [index, targetDir] of targetDirs.entries()) {
       // 單一技能失敗只警告那個技能，其他照常處理（沿用 2026-11-12 審查 S1 的原則）。
       try {
-        const result = handleSkill(targetDir, name, entry, current, index === 0);
+        const result = handleSkill(targetDir, name, entry, current, inSource, index === 0);
         if (result) counts[result] += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

@@ -261,7 +261,7 @@ test('S-C 舊版改名到備份時失敗：舊版留在原處、不建 link，�
 // issue 0026 AC-1：另一個服務在本服務掃描期間換上新版時，本服務不能誤報「新版未套用」。
 // issue 0032 起「換上新版」是退役舊版並建 link，誤報的判準沿用。
 // 以 --import 掛勾在 B 的指定檔案操作時，同步跑完整個 A，固定重現兩種交錯。
-function raceHook(f: ReturnType<typeof legacyFixture>, method: 'readFileSync' | 'lstatSync' | 'readdirSync' | 'existsSync', path: string, after: boolean) {
+function raceHook(f: ReturnType<typeof legacyFixture>, method: 'readFileSync' | 'lstatSync' | 'readdirSync' | 'existsSync' | 'renameSync', path: string, after: boolean) {
   const hook = join(f.root, `race-${method}.mjs`);
   const log = join(f.root, `race-${method}.log`);
   writeFileSync(hook, [
@@ -308,6 +308,18 @@ test('AC-1 B 判定是舊版之後、檢查備份之前，A 換上新版：B 不
   try {
     // issue 0032 起以 existsSync 檢查備份（原本是 lstatSync），掛勾點跟著換，交錯的時機不變。
     const r = raceHook(f, 'existsSync', f.backup(f.target), false);
+    assert.match(r.other, /Retired builtin web-reading/);
+    assert.doesNotMatch(r.output, FALSE_ALARM);
+    assertRetiredOnce(f);
+  } finally { f.close(); }
+});
+
+// 2026-12-02 issue 0032 審查 S1：B 檢查完備份、改名之前，A 已退役並建好 link。B 把 link 改名到既有備份會得到 EISDIR，
+// 不能印成「未處理」。
+test('AC-1 B 改名到備份之前，A 已退役並換成 link：B 不誤報，安靜結束', () => {
+  const f = legacyFixture();
+  try {
+    const r = raceHook(f, 'renameSync', join(f.target, 'web-reading'), false);
     assert.match(r.other, /Retired builtin web-reading/);
     assert.doesNotMatch(r.output, FALSE_ALARM);
     assertRetiredOnce(f);

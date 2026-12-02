@@ -109,7 +109,7 @@ mkdir -p "$deploy/skills/agent-browser" "$deploy/skills/tao-of-opencode/referenc
 echo "legacy" > "$deploy/skills/agent-browser/SKILL.md"
 echo "legacy" > "$deploy/skills/tao-of-opencode/references/x.md"
 echo "old memory" > "$deploy/skills/memory/SKILL.md"
-echo "old compose" > "$deploy/docker-compose.yml"
+echo "image: ghcr.io/raybird/telenexus:v2.41.0" > "$deploy/docker-compose.yml"
 echo "OLD BOT GUIDE" > "$deploy/AGENTS.md"
 printf 'TELEGRAM_TOKEN=keep-me\nPUID=1000\nPGID=1000\n' > "$deploy/.env"
 echo "model: keep-me" > "$deploy/ai-config.yaml"
@@ -121,6 +121,7 @@ user_state() {
   (cd "$deploy" && find .env ai-config.yaml data workspace AGENTS.md -type f -print0 | sort -z | xargs -0 sha256sum)
 }
 before="$(user_state)"
+skills_inode="$(stat -c %i "$deploy/skills")"
 
 if ! (cd "$deploy" && PATH="$sandbox/bin:$PATH" setsid -w bash "$repo/scripts/install.sh" --upgrade --version v9.9.9 \
   > "$sandbox/install.log" 2>&1 < /dev/null); then
@@ -132,6 +133,12 @@ fi
 if ! diff -r "$bundle_root/skills" "$deploy/skills" > "$sandbox/skills.diff"; then
   echo "FAIL: 升級後 skills/ 要與 bundle 完全相同（bundle 已移除的技能不能留下）：" >&2
   cat "$sandbox/skills.diff" >&2
+  exit 1
+fi
+
+# 執行中的容器以 bind mount 掛著 skills/：目錄本身要保留，只換內容（2026-12-02 審查 S2）。
+if [[ "$(stat -c %i "$deploy/skills")" != "$skills_inode" ]]; then
+  echo "FAIL: 升級要保留 skills/ 目錄本身（inode 不變），否則執行中的容器會看到空的 /app/skills" >&2
   exit 1
 fi
 
@@ -148,6 +155,46 @@ fi
 
 if ! grep -q "docker compose up -d --force-recreate" "$sandbox/docker-calls.log"; then
   echo "FAIL: 沒有 tty 的 --upgrade 應以預設值繼續重建容器" >&2
+  exit 1
+fi
+
+# 全新安裝（空目錄、沒有 tty）：解出部署檔與 bot 指引檔，由 .env.example 建立 .env，預設不啟動服務。
+fresh="$sandbox/fresh"
+mkdir -p "$fresh"
+: > "$sandbox/docker-calls.log"
+if ! (cd "$fresh" && PATH="$sandbox/bin:$PATH" setsid -w bash "$repo/scripts/install.sh" --version v9.9.9 \
+  > "$sandbox/install-fresh.log" 2>&1 < /dev/null); then
+  echo "FAIL: 本機 bundle 的全新安裝失敗：" >&2
+  cat "$sandbox/install-fresh.log" >&2
+  exit 1
+fi
+for path in docker-compose.yml bot/AGENTS.md .env ai-config.yaml; do
+  if [[ ! -f "$fresh/$path" ]]; then
+    echo "FAIL: 全新安裝後應有 $path" >&2
+    exit 1
+  fi
+done
+if ! diff -r "$bundle_root/skills" "$fresh/skills" > /dev/null; then
+  echo "FAIL: 全新安裝後 skills/ 要與 bundle 相同" >&2
+  exit 1
+fi
+if grep -q "compose up" "$sandbox/docker-calls.log"; then
+  echo "FAIL: 全新安裝沒有 tty 時預設不啟動服務（.env 還沒填 token）" >&2
+  exit 1
+fi
+
+# 目前目錄不是 TeleNexus 部署（例如別的專案也有 skills/）：中止，不動那個 skills/。
+other="$sandbox/other-project"
+mkdir -p "$other/skills/mine"
+echo "keep" > "$other/skills/mine/SKILL.md"
+echo "services: {}" > "$other/docker-compose.yml"
+if (cd "$other" && PATH="$sandbox/bin:$PATH" setsid -w bash "$repo/scripts/install.sh" --upgrade --version v9.9.9 \
+  > "$sandbox/install-other.log" 2>&1 < /dev/null); then
+  echo "FAIL: docker-compose.yml 不是 TeleNexus 部署時 --upgrade 應中止" >&2
+  exit 1
+fi
+if [[ "$(cat "$other/skills/mine/SKILL.md" 2>/dev/null)" != "keep" ]]; then
+  echo "FAIL: 不是 TeleNexus 部署時不能動它的 skills/" >&2
   exit 1
 fi
 

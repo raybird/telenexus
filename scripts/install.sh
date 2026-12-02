@@ -141,11 +141,19 @@ curl -fsSL "$BUNDLE_URL" -o "$TMP_BUNDLE" || abort "無法下載 bundle: ${BUNDL
 
 step "解壓部署檔案..."
 # skills/ 屬於 release，覆蓋時整個換掉：tar 只覆蓋不刪除，bundle 已移除的技能會留在 skills/，
-# 而啟動時的同步會為 skills/ 底下的每個技能建 link（issue 0032）。先確認 bundle 裡有 skills/ 才刪舊的。
+# 而啟動時的同步會為 skills/ 底下的每個技能建 link（issue 0032）。
+# 只清空內容、保留目錄本身：執行中的容器以 bind mount 掛著這個目錄，刪掉重建會讓它看到空的 /app/skills。
+# 先確認這裡是 TeleNexus 部署、bundle 裡有 skills/，才動手。
 if $FORCE && [[ -e skills || -L skills ]]; then
+  grep -q 'ghcr.io/raybird/telenexus' docker-compose.yml 2>/dev/null \
+    || abort "目前目錄的 docker-compose.yml 不是 TeleNexus 部署，不更新 skills/：$(pwd)"
   # grep 不加 -q：提早結束會讓 tar 收到 SIGPIPE，在 pipefail 下被當成失敗。
   tar -tzf "$TMP_BUNDLE" | grep '^[^/]*/skills/' > /dev/null || abort "bundle 裡沒有 skills/，不更新部署檔: ${BUNDLE_URL}"
-  rm -rf skills
+  if [[ -L skills ]]; then
+    rm -f skills
+  else
+    find skills -mindepth 1 -delete
+  fi
 fi
 tar -xzf "$TMP_BUNDLE" --strip-components=1
 rm -f "$TMP_BUNDLE"

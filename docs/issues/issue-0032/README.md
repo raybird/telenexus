@@ -72,7 +72,7 @@ GitHub：[#32](https://github.com/raybird/telenexus/issues/32)
 src/core/opencode.ts                 # 不可觸及：不注入技能設定
 scripts/
 ├── sync-skills.mjs                  # 可改：退役舊副本、建 link、清斷 link、索引跟著 link 讀
-├── retired-agent-browser.json       # 保留：同步不再讀取（內容已併入 manifest）
+├── retired-agent-browser.json       # 刪除：內容已併入 builtin-skill-manifests/agent-browser.json（審查 N1）
 ├── retired-web-reading.json         # 保留：同步不再讀取；tests/web-reading-skill.test.ts 仍讀它
 ├── builtin-skill-manifests/         # 新增：每個內建技能歷來版本的 manifest（build-skill-manifests.mjs 從 git 歷史產生）
 ├── build-skill-manifests.mjs        # 新增
@@ -215,6 +215,13 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | TBD-5 | 修訂後的 SCN-001～SCN-010 等待使用者核准 | 已解決：2026-12-02 使用者回答「核准」 | 全部 |
 | TBD-6 | 內建技能用 skills.paths 還是 symlink 接上 | 已解決：2026-12-02 使用者回答「改用 symlink」；代價是從主機看 workspace 會有指向容器路徑的 link、內建技能移除後要清斷 link，見 technical-analysis 決定 1 方案 D | SCN-001、SCN-003、SCN-004 |
 | TBD-7 | 分支以什麼方式併入 main | 待確認：manifest 的版本 id 是本分支的提交 SHA，squash 或 rebase 合併後要在 main 重跑 `node scripts/build-skill-manifests.mjs` 並提交，fast-forward 或 merge commit 不用；合併時由使用者決定 | SCN-002（合併後 `tests/skill-builtin-links.test.ts` 的 manifest 一致性測試會失敗） |
+| TBD-8 | review-03f3a72 S1：兩個服務同時同步時，改名到既有備份得到 EISDIR 而誤報「未處理」 | 已解決：2026-12-02 使用者選修正；改名失敗時改以原處現況判斷，補一支掛勾測試 | SCN-001、SCN-002 |
+| TBD-9 | review-03f3a72 S2：升級刪掉整個 `skills/` 會讓執行中容器看到空的 `/app/skills`；刪除前沒確認是部署目錄 | 已解決：2026-12-02 使用者選「只清空內容＋檢查部署目錄」；保留目錄、清空內容再解壓，`docker-compose.yml` 不含 TeleNexus 映像時中止 | SCN-009 |
+| TBD-10 | review-03f3a72 S3：來源路徑經過 symlink 或內建技能含 symlink 時不建 link、沒有訊息 | 已解決：2026-12-02 使用者選修正；建 link 只看來源有沒有該技能，目前版本以真實路徑掃描 | SCN-001 |
+| TBD-11 | review-03f3a72 S4：正式部署的 `kb-retriever`（rag-skill 的 `7e60af6` 舊版）升級後退役，bot 看到的名稱改成 `rag-skill` | 已解決：2026-12-02 使用者確認退役；唯讀查核正式部署的 5 個排程、`ai-config.yaml`、`AGENTS.md` 都沒有提到 `kb-retriever`，備份留在 `retired-skills/rag-skill-7e60af6` | SCN-002 |
+| TBD-12 | review-03f3a72 N1、N2、N4、N6：死檔、重複分支、CLAUDE.md 措辭、全新安裝只有靜態證據 | 已解決：2026-12-02 使用者選修正；刪除 `scripts/retired-agent-browser.json`、備份已存在併入 `keep()`、CLAUDE.md 改寫、安裝器測試補全新安裝實跑 | SCN-008 |
+| TBD-13 | review-03f3a72 N3：`npm run skills:harvest` 把內建 link 列成「略過：symlink」 | 不影響本次交付：2026-12-02 使用者未選修正。追蹤：無，只是輸出多幾行，判定正確（技術分析決定 1 已記此現象） | 無 |
+| TBD-14 | review-03f3a72 N5：`!skills/**/data/` 會讓日後收進的技能的 `data/` 被追蹤 | 不影響本次交付：2026-12-02 使用者未選修正。追蹤：無，收進技能時本來就要逐檔檢查公開 repo 的內容（本次 Task 3.1 即如此），`git status` 會列出新檔 | 無 |
 
 ## Gate 豁免紀錄
 
@@ -230,10 +237,11 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | 2026-12-02 | 規格修訂：內建技能改以 symlink 接上 /app/skills（TBD-3、TBD-6）、bot 指引檔獨立（TBD-1）、新增 create-ts-cli（TBD-4），規模由 Medium 改為 Large |
 | 2026-12-02 | 使用者核准修訂後的 SCN-001～SCN-010 |
 | 2026-12-02 | 規格措辭修訂：SCN-003 的例子由 kb-retriever 改為 stock-analysis。Task 1.2 比對確認 kb-retriever 是內建 rag-skill 在 7e60af6 的舊版，規則與結果判定不變 |
+| 2026-12-02 | 獨立審查 review-03f3a72 判 PASS；使用者對 S1～S4 與 NICE TO HAVE 的結論記於 TBD-8～TBD-14，選了修正的項目修完後送增量覆審 |
 | 2026-12-02 | Task 3.1 實作發現兩個會讓 SCN-006 在部署失敗的問題：`.gitignore` 的 `data/` 擋掉 bmad 的 `assets/data/`；link 接上 `/app/skills` 後 bmad 的 CommonJS 腳本落在 `/app/package.json` 的 `type: module` 底下。以放行規則與 `skills/package.json` 修正，驗收不變 |
 
 ---
 **建立日期**: 2026-12-02  
 **分級**: Large  
 **風險**: Medium\
-**狀態**: 審查通過（review-03f3a72）
+**狀態**: 審查中

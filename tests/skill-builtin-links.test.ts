@@ -344,6 +344,27 @@ test('SCN-002 掃描途中另一個服務已把副本搬到備份、還沒建 li
   }
 });
 
+// 2026-12-02 審查 S3：建 link 不依賴能否雜湊來源。來源路徑經過 symlink、或內建技能裡含 symlink 時照樣建 link。
+test('SCN-001 BUILTIN_SKILLS_DIR 經過 symlink、內建技能裡含 symlink：照樣建 link，沒有警告', () => {
+  const f = fixture();
+  try {
+    symlinkSync(join(f.source, 'alpha', 'SKILL.md'), join(f.source, 'beta', 'alias.md'));
+    const viaLink = join(f.root, 'linked-source');
+    symlinkSync(f.source, viaLink, 'dir');
+    const result = spawnSync(process.execPath, [syncScript], {
+      env: { ...process.env, BUILTIN_SKILLS_DIR: viaLink, BUILTIN_SKILL_MANIFESTS_DIR: join(f.root, 'manifests'), OPENCODE_SKILLS_DIRS: `${f.project},${f.global}`, APP_PROJECT_DIR: f.root },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const output = `${result.stdout}${result.stderr}`;
+    assert.deepEqual(f.warnings(output), [], output);
+    assert.equal(linkTarget(join(f.project, 'alpha')), join(viaLink, 'alpha'));
+    assert.equal(linkTarget(join(f.project, 'beta')), join(viaLink, 'beta'));
+  } finally {
+    f.close();
+  }
+});
+
 test('SCN-004 技能索引列出專案層的每個技能（含 symlink 接上的），不列已退役技能', () => {
   const f = fixture();
   try {
