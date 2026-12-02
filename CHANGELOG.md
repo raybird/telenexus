@@ -2,6 +2,34 @@
 
 > 更早的版本歷史見 [GitHub Releases](https://github.com/raybird/telenexus/releases) 與 git log。
 
+## 2.42.0 — 2026-12-02
+
+### 內建技能跟著映像更新（#32）
+
+- 內建技能不再複製進 workspace，改成每次啟動在 `workspace/.opencode/skills/{名稱}` 建 symlink，指向映像內唯讀的 `/app/skills/{名稱}`。升級後 bot 用到的就是新版的技能。
+- 部署裡的舊副本：
+  - 與某個已出貨版本完全相同的，移到 `retired-skills/{名稱}-{版本}`。
+  - 改過的保留原地，並在啟動訊息提醒人工比對。
+  - 判斷依據是 `scripts/builtin-skill-manifests/` 裡從 git 歷史產生的已出貨版本清單。
+- 技能內容：
+  - `bmad-astrology-expert` 更新到 Crape-Myrtle v4.1.0。
+  - 移除 `tao-of-opencode`。
+  - 新增 `create-ts-cli`。
+- 新增 `telenexus-memory`、`telenexus-scheduler` 兩個命令，在容器內任何目錄都能執行。`memory`、`scheduler` 技能改用它們，並補上 `summaries`、`tag`、`reload`、`health` 子命令。原本寫的 `node dist/tools/...` 在 bot 的工作目錄下找不到檔案。
+- bot 的指引檔改為 `bot/AGENTS.md`，掛成 `/app/workspace/AGENTS.md`。根目錄 `AGENTS.md` 只給開發用的 coding agent，不再進到 bot。
+
+### 升級注意
+
+- `install.sh --upgrade` 會清空部署的 `skills/` 再放上新版，bundle 已移除的技能不會留下。目錄本身保留。執行前會確認目前目錄的 `docker-compose.yml` 是 TeleNexus 部署。
+- 第一次啟動時，舊副本會依上面的規則退役，或保留並提醒。
+- 部署根目錄的 `AGENTS.md` 不再被掛載，留在原處不受影響。改過它的部署，要把改動搬到 `bot/AGENTS.md`。
+- 早期出貨的 `rag-skill` 曾以 `kb-retriever` 的名稱出現，升級後會退役，bot 改以 `rag-skill` 看到它。
+- memoria 映像沒有變動。
+- 驗證：
+  - build、1017 項測試、lint 與安裝器沙盒測試通過。
+  - 用正式部署的技能複本在新映像上實跑同步與 opencode 技能清單，第二次同步沒有任何變動。
+  - 本機獨立審查三輪，皆 PASS。
+
 ## 2.41.0 — 2026-11-30
 
 ### Telegram 私聊指令選單與說明
