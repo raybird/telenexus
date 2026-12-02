@@ -15,31 +15,39 @@ template_metadata:
   output_format: "JSON"
 
 # 模板變數定義
+# 注意：star_name、palace_position 必須來自 scripts/generate_chart.js 的 JSON 輸出
+# （chart_data.palaceConfiguration[].{StarA,StarB,StarC,Star6} 與 MangB），
+# AI 不得自行計算或臆測星曜位置。star_properties 中的固定屬性（type/category/element/
+# yin_yang/nature）取自 data/star-database.yaml；strength（廟旺陷）欄位取自
+# chart_data.extended.starBrightness[].brightness（僅涵蓋十四主星＋文昌、文曲、擎羊、陀羅、
+# 火星、鈴星），且僅在 extended._consistencyCheck.match === true 時可採用；extended 不可用時
+# （--no-extended、有 error，或一致性檢查為 false），不得自行補值（本地資料不提供廟旺表），
+# 並必須標註「無法由命盤資料驗證」。
 variables:
   star_name:
     type: "string"
-    description: "星曜名稱"
+    description: "星曜名稱，取自 chart_data.palaceConfiguration[] 的 StarA/StarB/StarC/Star6"
     example: "紫微"
     required: true
-    
+
   star_properties:
     type: "object"
-    description: "星曜屬性資訊"
+    description: "星曜屬性資訊，取自 data/star-database.yaml"
     properties:
       type: "星曜類型"
       category: "星曜類別"
       element: "五行屬性"
       yin_yang: "陰陽性質"
       nature: "吉凶性質"
-      strength: "廟旺陷狀態"
+      strength: "廟旺陷狀態，取自 extended.starBrightness[].brightness（見上方說明；extended 不可用時沒有值，須標註「無法由命盤資料驗證」）"
     required: true
-    
+
   palace_position:
     type: "string"
-    description: "星曜落宮位置"
+    description: "星曜落宮位置，取自 chart_data.palaceConfiguration[].MangB（或 basicInfo.lifePalace/bodyPalace）"
     example: "命宮"
     required: true
-    
+
   rule_set:
     type: "string"
     enum: ["traditional", "modern", "hybrid"]
@@ -70,7 +78,10 @@ prompt_template: |
   - **吉凶性質規則**：吉星、凶星的不同影響規則
   
   ### 2. 廟旺陷規則應用
-  根據星曜的廟旺陷狀態應用規則：
+  注意：廟旺陷取自 extended.starBrightness（見上方模板變數說明）；extended 不可用時本節僅為
+  傳統知識參考，不得聲稱由本命盤資料算出，若規則應用的判斷依賴廟旺陷，須在結果中標註
+  「無法由命盤資料驗證」。
+  傳統上根據星曜的廟旺陷狀態應用規則：
   - **廟**：星曜力量最強，正面影響最大
   - **旺**：星曜力量強，正面影響大
   - **利**：星曜力量中等，正面影響中等
@@ -142,8 +153,7 @@ prompt_template: |
     "rule_validation": {
       "consistency_check": "一致性檢查結果",
       "logic_validation": "邏輯驗證結果",
-      "conflict_detection": "衝突檢測結果",
-      "confidence_score": "置信度分數"
+      "conflict_detection": "衝突檢測結果"
     },
     "interpretation": {
       "overall_meaning": "整體含義",
@@ -170,6 +180,8 @@ prompt_template: |
   - **土**：主穩定、包容、財富
   
   ### 3. 廟旺陷規則
+  注意：廟旺陷取自 extended.starBrightness（見上方模板變數說明）；extended 不可用時以下僅為
+  傳統參考，無法由本命盤資料驗證。
   - **廟**：星曜力量最強，正面影響最大
   - **旺**：星曜力量強，正面影響大
   - **利**：星曜力量中等，正面影響中等
@@ -191,7 +203,6 @@ prompt_template: |
   2. 邏輯推理清晰合理
   3. 解釋客觀專業
   4. 輸出格式符合要求
-  5. 置信度評估準確
   
   ## 注意事項
   
@@ -227,11 +238,7 @@ validation_rules:
     - rule: "邏輯一致性檢查"
       condition: "規則應用結果必須邏輯一致"
       error_message: "規則應用結果邏輯不一致"
-    
-    - rule: "置信度檢查"
-      condition: "置信度分數必須在 0-1 之間"
-      error_message: "置信度分數超出有效範圍"
-    
+
     - rule: "JSON 格式檢查"
       condition: "輸出必須是有效的 JSON 格式"
       error_message: "輸出格式不正確"
@@ -270,6 +277,8 @@ error_handling:
 test_cases:
   - name: "紫微星在命宮"
     input:
+      # star_name/palace_position 取自 chart_data.palaceConfiguration[]（此處示意）；
+      # star_properties 除 strength 外取自 data/star-database.yaml
       star_name: "紫微"
       star_properties:
         type: "主星"
@@ -277,7 +286,7 @@ test_cases:
         element: "土"
         yin_yang: "陰"
         nature: "吉"
-        strength: "廟"
+        strength: null  # 本例未附 extended.starBrightness，沒有廟旺陷值
       palace_position: "命宮"
       rule_set: "traditional"
     expected_output:
@@ -289,11 +298,10 @@ test_cases:
         basic_properties:
           type_rule: "主星規則應用"
         strength_analysis:
-          strength_level: "廟"
+          strength_level: "無法由命盤資料驗證（本例未附 extended.starBrightness）"
         palace_analysis:
           palace_rule: "命宮規則應用"
-      confidence_score: 0.9
-  
+
   - name: "武曲星在財帛宮"
     input:
       star_name: "武曲"
@@ -303,7 +311,7 @@ test_cases:
         element: "金"
         yin_yang: "陰"
         nature: "吉"
-        strength: "旺"
+        strength: null  # 本例未附 extended.starBrightness，沒有廟旺陷值
       palace_position: "財帛宮"
       rule_set: "modern"
     expected_output:
@@ -315,10 +323,9 @@ test_cases:
         basic_properties:
           type_rule: "主星規則應用"
         strength_analysis:
-          strength_level: "旺"
+          strength_level: "無法由命盤資料驗證（本例未附 extended.starBrightness）"
         palace_analysis:
           palace_rule: "財帛宮規則應用"
-      confidence_score: 0.8
 
 # 性能配置
 performance:

@@ -15,31 +15,29 @@ template_metadata:
   output_format: "JSON"
 
 # 模板變數定義
+# 注意：以下變數必須直接取自 scripts/generate_chart.js 的 JSON 輸出，
+# AI 不得自行計算或臆測星曜位置、宮位、四化等命盤數據。
 variables:
-  natal_chart:
+  chart_data:
     type: "object"
-    description: "命盤數據，包含星曜位置和宮位資訊"
+    description: "generate_chart.js 輸出的完整命盤 JSON"
     required: true
-    
+    fields_used:
+      - "basicInfo.{lifePalace, bodyPalace, elementalBureau}：命宮／身宮／五行局"
+      - "palaceConfiguration[]（12 筆，index 為地支子..亥）：MangA 宮干支、MangB 宮名、MangC 身宮標記、StarA/StarB/StarC 主星（含四化標記如「太陽[祿]」）、Star6 輔星"
+      - "fourTransformations.{L,Q,K,J}：生年祿權科忌星名"
+
   star_configurations:
     type: "array"
-    description: "星曜配置資訊"
-    items:
-      type: "object"
-      properties:
-        star_name: "星曜名稱"
-        palace: "落宮位置"
-        strength: "廟旺陷狀態"
-        attributes: "星曜屬性"
+    description: "星曜配置資訊，取自 chart_data.palaceConfiguration[].{StarA,StarB,StarC,Star6}（星曜名稱與所在宮位）。此欄位本身不含星曜廟旺陷（強度）；廟旺陷須另讀取 chart_data.extended.starBrightness[].brightness（見下方分析要求第 1 項說明），extended 不可用時沒有值、不得自行補值，並標明「無法由命盤資料驗證」"
     required: true
-    
+
   palace_relations:
     type: "object"
-    description: "宮位關係資訊"
+    description: "宮位關係資訊（三合、對沖、刑剋），由 palace-relations.yaml 之定義套用在 chart_data.palaceConfiguration[] 的宮位上得出，非命盤原始輸出欄位"
     properties:
       triangular_relations: "三合關係"
       opposition_relations: "對沖關係"
-      harmony_relations: "六合關係"
       conflict_relations: "刑剋關係"
     required: true
 
@@ -51,9 +49,9 @@ prompt_template: |
   請根據提供的命盤數據，識別和分析其中的特殊格局。
   
   ## 輸入資訊
-  - 命盤數據：{{natal_chart}}
-  - 星曜配置：{{star_configurations}}
-  - 宮位關係：{{palace_relations}}
+  - 命盤數據：{{chart_data}}（generate_chart.js 輸出的 JSON，僅可引用其欄位進行解讀，不得自行計算或臆測）
+  - 星曜配置：{{star_configurations}}（取自 chart_data.palaceConfiguration[]）
+  - 宮位關係：{{palace_relations}}（依傳統定義套用於命盤宮位得出）
   
   ## 識別要求
   
@@ -92,11 +90,11 @@ prompt_template: |
   ## 分析要求
   
   ### 1. 格局強度評估
-  根據以下因素評估格局強度：
-  - **星曜廟旺陷狀態**：廟旺為強，陷地為弱
-  - **輔星配置情況**：吉星多為強，煞星多為弱
-  - **四化星影響**：化祿、化權、化科為吉，化忌為凶
-  - **宮位關係影響**：三合、六合為吉，刑剋為凶
+  以定性描述（強／中／弱）評估格局強度，並列出依據的宮位與星曜欄位；根據以下因素評估：
+  - **星曜廟旺陷狀態**：廟旺為強，陷地為弱（注意：主盤 JSON 不含廟旺陷；一律讀取 chart_data.extended.starBrightness[].brightness（涵蓋十四主星＋文昌、文曲、擎羊、陀羅、火星、鈴星），且僅在 extended._consistencyCheck.match === true 時可採用；extended 不可用時（--no-extended、有 error，或一致性檢查為 false），若格局的必要條件依賴廟旺陷，須標註「無法由命盤資料驗證」，不得聲稱成立）
+  - **輔星配置情況**：吉星多為強，煞星多為弱（依 palaceConfiguration[].Star6）
+  - **四化星影響**：化祿、化權、化科為吉，化忌為凶（依 fourTransformations 與 StarA/StarB/StarC 上附加的四化標記）
+  - **宮位關係影響**：三合為吉，刑剋為凶
   
   ### 2. 格局組合分析
   分析多個格局的組合效果：
@@ -122,6 +120,12 @@ prompt_template: |
       "total_patterns": "識別格局總數",
       "recognition_method": "識別方法"
     },
+    "unverifiable_patterns": [
+      {
+        "pattern_name": "格局名稱",
+        "reason": "無法由命盤資料驗證的原因（例如必要條件依賴廟旺陷，而 extended.starBrightness 不可用）"
+      }
+    ],
     "identified_patterns": [
       {
         "pattern_name": "格局名稱",
@@ -131,8 +135,7 @@ prompt_template: |
         "involved_palaces": ["相關宮位"],
         "pattern_conditions": "格局條件",
         "strength_assessment": {
-          "strength_level": "強度等級",
-          "strength_score": "強度分數",
+          "strength_level": "強度等級（強／中／弱，定性描述，不得換算為數值分數）",
           "strength_factors": ["強度因素"]
         },
         "influence_analysis": {
@@ -147,8 +150,7 @@ prompt_template: |
           "modern_meaning": "現代含義",
           "life_guidance": "人生指導",
           "recommendations": ["建議事項"]
-        },
-        "confidence_score": "置信度分數"
+        }
       }
     ],
     "pattern_combinations": [
@@ -167,10 +169,9 @@ prompt_template: |
       "life_themes": ["人生主題"]
     },
     "validation": {
-      "recognition_accuracy": "識別準確性",
       "logic_consistency": "邏輯一致性",
       "completeness_check": "完整性檢查",
-      "confidence_assessment": "置信度評估"
+      "limitations": "資料限制與流派差異（例如 extended.starBrightness 不可用而無法驗證的廟旺陷條件）"
     }
   }
   ```
@@ -205,26 +206,23 @@ prompt_template: |
   - **長壽格**：天梁、天同會照或化科
   
   ## 強度評估標準
-  
+
+  以定性描述（強／中／弱）並列出依據的宮位與星曜欄位，不得將以下等級換算為數值分數。
+
   ### 1. 星曜強度評估
-  - **廟**：1.0 分
-  - **旺**：0.8 分
-  - **利**：0.6 分
-  - **得地**：0.4 分
-  - **不得地**：0.2 分
-  - **陷**：0.0 分
-  
+  - 廟旺陷傳統等級由強至弱依序為：廟 > 旺 > 利 > 得地 > 不得地 > 陷（各流派對得地／利的排序不盡相同；extended.starBrightness[].brightness 實際值為廟、旺、得、利、平、不、陷，得=得地、不=不得地）
+  - 注意：廟旺陷取自 chart_data.extended.starBrightness（見上方分析要求第 1 項說明）；extended 不可用時沒有值、不得自行補值，若格局的必要條件依賴廟旺陷，須標註「無法由命盤資料驗證」
+
   ### 2. 輔星強度評估
-  - **吉星**：+0.2 分
-  - **煞星**：-0.2 分
-  - **四化吉星**：+0.3 分
-  - **四化凶星**：-0.3 分
-  
+  - **吉星**：正面加分（定性）
+  - **煞星**：負面減分（定性）
+  - **四化吉星**：正面加分（定性，力道大於一般吉星）
+  - **四化凶星**：負面減分（定性，力道大於一般煞星）
+
   ### 3. 宮位關係強度評估
-  - **三合支援**：+0.2 分
-  - **六合支援**：+0.1 分
-  - **對沖平衡**：0.0 分
-  - **刑剋阻礙**：-0.2 分
+  - **三合支援**：正面影響（定性，較強）
+  - **對沖平衡**：中性，視具體配置而定
+  - **刑剋阻礙**：負面影響（定性）
   
   ## 質量檢查
   
@@ -246,11 +244,11 @@ prompt_template: |
 validation_rules:
   input_validation:
     - rule: "命盤數據完整性檢查"
-      condition: "natal_chart 必須包含完整的命盤資訊"
-      error_message: "命盤數據不完整，請提供完整的命盤資訊"
-    
+      condition: "chart_data 必須是 generate_chart.js 輸出的完整 JSON"
+      error_message: "命盤數據不完整，請提供 generate_chart.js 輸出的完整 JSON"
+
     - rule: "星曜配置檢查"
-      condition: "star_configurations 必須包含所有星曜的配置資訊"
+      condition: "star_configurations（取自 chart_data.palaceConfiguration[]）必須包含所有星曜的配置資訊"
       error_message: "星曜配置不完整，請提供所有星曜的配置資訊"
     
     - rule: "宮位關係檢查"
@@ -311,15 +309,15 @@ error_handling:
 test_cases:
   - name: "君臣慶會格測試"
     input:
-      natal_chart:
-        palaces: 12
-        stars: 14
-        four_transformations: 4
+      chart_data:
+        # 取自 generate_chart.js 實際輸出，此處僅示意欄位形狀
+        palaceConfiguration:
+          - {MangA: "甲子", MangB: "【命宮】", MangC: "", StarA: ["紫微", "天府"], StarB: [], StarC: [], Star6: ["左輔", "右弼"]}
       star_configurations:
-        - {star_name: "紫微", palace: "命宮", strength: "廟"}
-        - {star_name: "天府", palace: "命宮", strength: "廟"}
-        - {star_name: "左輔", palace: "命宮", strength: "廟"}
-        - {star_name: "右弼", palace: "命宮", strength: "廟"}
+        - {star_name: "紫微", palace: "命宮"}
+        - {star_name: "天府", palace: "命宮"}
+        - {star_name: "左輔", palace: "命宮"}
+        - {star_name: "右弼", palace: "命宮"}
       palace_relations:
         triangular_relations: ["命宮", "官祿宮", "財帛宮"]
     expected_output:
@@ -327,17 +325,40 @@ test_cases:
         - pattern_name: "君臣慶會格"
           pattern_type: "貴格"
           pattern_level: "上等"
-          confidence_score: 0.9
-  
-  - name: "財星得地格測試"
+
+  - name: "財星得地格測試（extended 不可用）"
     input:
-      natal_chart:
-        palaces: 12
-        stars: 14
-        four_transformations: 4
+      chart_data:
+        # 取自 generate_chart.js --no-extended 實際輸出，此處僅示意欄位形狀；未附 extended，無 starBrightness 可用
+        palaceConfiguration:
+          - {MangA: "己巳", MangB: "【財帛宮】", MangC: "", StarA: ["武曲", "天府"], StarB: [], StarC: [], Star6: []}
       star_configurations:
-        - {star_name: "武曲", palace: "財帛宮", strength: "廟"}
-        - {star_name: "天府", palace: "財帛宮", strength: "廟"}
+        - {star_name: "武曲", palace: "財帛宮"}
+        - {star_name: "天府", palace: "財帛宮"}
+      palace_relations:
+        triangular_relations: ["命宮", "官祿宮", "財帛宮"]
+    expected_output:
+      identified_patterns: []
+      unverifiable_patterns:
+        - pattern_name: "財星得地格"
+          pattern_type: "富格"
+          reason: "成立條件要求星曜廟旺，本次命盤未附 chart_data.extended.starBrightness（例如以 --no-extended 產生），須標註「無法由命盤資料驗證」，不得宣告成立"
+
+  - name: "財星得地格測試（extended 可用且一致性通過）"
+    input:
+      chart_data:
+        # 取自 generate_chart.js 實際輸出（含 extended），此處僅示意欄位形狀；財帛宮地支為巳，與 starBrightness 的 branch 一致
+        palaceConfiguration:
+          - {MangA: "己巳", MangB: "【財帛宮】", MangC: "", StarA: ["武曲", "天府"], StarB: [], StarC: [], Star6: []}
+        extended:
+          starBrightness:
+            - {star: "武曲", branch: "巳", brightness: "廟"}
+            - {star: "天府", branch: "巳", brightness: "旺"}
+          _consistencyCheck:
+            match: true
+      star_configurations:
+        - {star_name: "武曲", palace: "財帛宮"}
+        - {star_name: "天府", palace: "財帛宮"}
       palace_relations:
         triangular_relations: ["命宮", "官祿宮", "財帛宮"]
     expected_output:
@@ -345,7 +366,7 @@ test_cases:
         - pattern_name: "財星得地格"
           pattern_type: "富格"
           pattern_level: "上等"
-          confidence_score: 0.8
+      unverifiable_patterns: []
 
 # 性能配置
 performance:

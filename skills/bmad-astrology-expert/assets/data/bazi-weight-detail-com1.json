@@ -1,0 +1,1363 @@
+{
+  "source": {
+    "id": "com1-tw-gu-chapter2",
+    "name": "命理學習網-袁天罡秤骨歌詳解",
+    "url": "https://www.com1.tw/gu/chapter2",
+    "retrieved_at": "2026-02-17",
+    "note": "Summary fields extracted from web pages 1..52 (二兩一到七兩二)."
+  },
+  "details_by_weight": {
+    "21": {
+      "label_zh": "二兩一",
+      "detail_url": "https://www.com1.tw/gu/chapter2/1",
+      "male": {
+        "fate": "衣食奔波孤苦之命",
+        "pattern": "下下",
+        "fortune_index": "32%（滿分為95%）",
+        "lifespan": "短命",
+        "wealth": "衰財、空手求財",
+        "marriage_age": "無婚",
+        "verse": "此命非業謂大凶，平生災害事疊重，凶禍頻臨陷逆境，終世困苦事不成 。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      },
+      "female": {
+        "fate": "生不逢時",
+        "pattern": "下",
+        "fortune_index": "62%（滿分為95%）",
+        "lifespan": "65歲左右",
+        "wealth": "耗財、空手求財",
+        "marriage_age": "23-28歲",
+        "verse": "生身此命運不通，烏雲蓋月黑朦朧，莫向故園載花木，可來幽地種青松。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      }
+    },
+    "22": {
+      "label_zh": "二兩二",
+      "detail_url": "https://www.com1.tw/gu/chapter2/2",
+      "male": {
+        "fate": "幼年奔波中年清泰之命",
+        "pattern": "下",
+        "fortune_index": "45%（滿分為95%）",
+        "lifespan": "62歲左右",
+        "wealth": "財運差，敗財",
+        "marriage_age": "32-40歲",
+        "verse": "此乃幼年勞碌中年清泰之命也，此命推來真氣人，身寒骨冷若伶仃，勞勞碌碌虛度日，長年扣拔過平生。",
+        "analysis_summary": "命主年輕時期多奔波，但在自己堅忍不拔的努力下，中年之後開始走上升運。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "一生勞碌難翻身",
+        "pattern": "下",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "75歲左右",
+        "wealth": "漏財、耗財",
+        "marriage_age": "26-30歲",
+        "verse": "此命孤冷有淒伶，此命推來路乞人，操心煩腦度平日，一生育苦度光陰。",
+        "analysis_summary": "命主婚姻運不佳，孤單一個人的日子多。",
+        "has_full_analysis": true
+      }
+    },
+    "23": {
+      "label_zh": "二兩三",
+      "detail_url": "https://www.com1.tw/gu/chapter2/3",
+      "male": {
+        "fate": "背井離鄉",
+        "pattern": "下",
+        "fortune_index": "62%（滿分為95%）",
+        "lifespan": "72歲左右",
+        "wealth": "它鄉求財",
+        "marriage_age": "32-42歲",
+        "verse": "此命推來骨肉輕，求謀作事事難成，兄弟妻兒應難計，流浪他鄉作散人。",
+        "analysis_summary": "命主一生運勢，先苦後甜。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "自力更生",
+        "pattern": "中",
+        "fortune_index": "65%（滿分為95%）",
+        "lifespan": "78歲左右",
+        "wealth": "衰財，自理",
+        "marriage_age": "26-35歲",
+        "verse": "女命生來輕薄人，營謀事作難稱心，六親骨肉亦無靠，奔走勞碌困苦門。",
+        "analysis_summary": "命主出生在貧寒家庭，不論生活上還是事業上，都是無依無靠的。",
+        "has_full_analysis": true
+      }
+    },
+    "24": {
+      "label_zh": "二兩四",
+      "detail_url": "https://www.com1.tw/gu/chapter2/4",
+      "male": {
+        "fate": "福祿雙無之命",
+        "pattern": "下",
+        "fortune_index": "65%（滿分為95%）",
+        "lifespan": "68歲以上",
+        "wealth": "極差",
+        "marriage_age": "30-40歲",
+        "verse": "此命推來福祿無，門庭困苦總難榮，六親骨肉皆無靠，流浪他鄉作老翁。",
+        "analysis_summary": "命主的福氣和財氣比較差，事業運勢也一般般。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "孤苦伶仃之命",
+        "pattern": "下",
+        "fortune_index": "65%（滿分為95%）",
+        "lifespan": "65歲左右",
+        "wealth": "衰財、敗財",
+        "marriage_age": "28-35歲",
+        "verse": "女命推來福祿無，治家艱難辛苦多，丈夫兒女不親愛，奔走他鄉作游姑。",
+        "analysis_summary": "命主出生的家庭背景，並不能給她帶來好運和福氣。",
+        "has_full_analysis": true
+      }
+    },
+    "25": {
+      "label_zh": "二兩五",
+      "detail_url": "https://www.com1.tw/gu/chapter2/5",
+      "male": {
+        "fate": "自立更生之命",
+        "pattern": "中下",
+        "fortune_index": "55%（滿分為95%）",
+        "lifespan": "72歲左右",
+        "wealth": "偏財運",
+        "marriage_age": "35歲之後",
+        "verse": "此命推來祖業微，門庭營度似稀奇，六親骨肉如冰炭，一世勤勞自把持。",
+        "analysis_summary": "命主的幫扶運很差，家中祖業不景氣，不僅得不到親人的幫助，而且親人之間的感情比較淡薄，一生只能靠自己的努力改變現狀。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "一生操勞命",
+        "pattern": "中下",
+        "fortune_index": "42%（滿分為95%）",
+        "lifespan": "65歲左右",
+        "wealth": "獨自求財、耗財",
+        "marriage_age": "28-35歲",
+        "verse": "此命一身八字低，家庭艱辛多苦妻，娘家親友冷如炭，一生勤勞多憂心。",
+        "analysis_summary": "命主八字低的意思就是，八字中陰性的東西比例比較高，這就預示著一生運勢比較差，就算自己非常努力也不一定得到好的回報。",
+        "has_full_analysis": true
+      }
+    },
+    "26": {
+      "label_zh": "二兩六",
+      "detail_url": "https://www.com1.tw/gu/chapter2/6",
+      "male": {
+        "fate": "福運漸好之命",
+        "pattern": "中",
+        "fortune_index": "72%（滿分為95%）",
+        "lifespan": "79歲左右",
+        "wealth": "漸入佳境",
+        "marriage_age": "25-32歲",
+        "verse": "平生衣祿苦中求，獨自營謀事不休，離祖出門宜早計，晚來衣祿自無休。",
+        "analysis_summary": "命主屬於先貧後富之命，在自己的努力下，能夠改變自己的不滿的局面。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "背井離鄉之命",
+        "pattern": "中",
+        "fortune_index": "69%（滿分為95%）",
+        "lifespan": "75歲以上",
+        "wealth": "自力更生",
+        "marriage_age": "28-35歲",
+        "verse": "平生依祿但苦求，兩次配夫帶憂愁，鹹酸苦辣他償過，晚年衣食本無憂。",
+        "analysis_summary": "命主平生他鄉求財，閱歷越多，人就越成熟，財運事業運就越好。",
+        "has_full_analysis": true
+      }
+    },
+    "27": {
+      "label_zh": "二兩七",
+      "detail_url": "https://www.com1.tw/gu/chapter2/7",
+      "male": {
+        "fate": "好事多磨",
+        "pattern": "中",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "70歲左右",
+        "wealth": "白手起家，易聚易散",
+        "marriage_age": "35-40歲",
+        "verse": "一生做事少磋商，難靠祖宗作主張，獨戰單槍空造反，平生晚歲總無常。",
+        "analysis_summary": "命主一生都很自負，總是以自我為中心，不管是重要的大事還是小事，幾乎很少很他人商量，也很少和父母溝通交代，就自己自作主張。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "女強男弱",
+        "pattern": "中",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "73歲",
+        "wealth": "先苦後甜",
+        "marriage_age": "25-35歲",
+        "verse": "",
+        "analysis_summary": "命主的獨立自主性很強，很多事情都不需要男人相助。",
+        "has_full_analysis": true
+      }
+    },
+    "28": {
+      "label_zh": "二兩八",
+      "detail_url": "https://www.com1.tw/gu/chapter2/8",
+      "male": {
+        "fate": "白手成家",
+        "pattern": "中上",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "69歲-81歲",
+        "wealth": "難聚易散",
+        "marriage_age": "27-32歲",
+        "verse": "一生作事遇飄篷，祖宗產業在夢中。苦不外房並改姓，因當移居二三通。",
+        "analysis_summary": "命主一生的處境就如驟雨裡的浮萍，受盡磨難但還是無依無靠，孤苦零丁。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "逢凶化吉之命",
+        "pattern": "中上",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "73歲-84歲",
+        "wealth": "財運旺，易集易散",
+        "marriage_age": "25-30歲",
+        "verse": "",
+        "analysis_summary": "命主生來八字輕，則代表命主生來就體弱多病。",
+        "has_full_analysis": true
+      }
+    },
+    "29": {
+      "label_zh": "二兩九",
+      "detail_url": "https://www.com1.tw/gu/chapter2/9",
+      "male": {
+        "fate": "自立自強",
+        "pattern": "中上",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "77歲",
+        "wealth": "聚財漏財",
+        "marriage_age": "30-42歲",
+        "verse": "初年運限未曾亨，縱有功名在後成，須過四旬方中上，移居改姓始為良。",
+        "analysis_summary": "命主命中注定是富貴之命，但是在年輕的時候並不會有什麼成就。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "晚年有福",
+        "pattern": "中上",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "71-77歲",
+        "wealth": "獨自求財",
+        "marriage_age": "25-29歲",
+        "verse": "花支艷來硬性身，自奔自力不求人，若向求財方可止，再苦有甜度光陰。",
+        "analysis_summary": "命主財運有起有落，也一個自立自強的能人，但不可操之過急，過度強求，盲目行事，否則不僅達不到自己想要的效果，反而容易適得其反凡事。",
+        "has_full_analysis": true
+      }
+    },
+    "30": {
+      "label_zh": "三兩",
+      "detail_url": "https://www.com1.tw/gu/chapter2/10",
+      "male": {
+        "fate": "離鄉背井、稱心如意之命",
+        "pattern": "中",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "69歲",
+        "wealth": "易聚易散，合夥求財",
+        "marriage_age": "",
+        "verse": "勞勞碌碌苦中求，東奔西走何日休，若使終身勤與儉，老來稍可免憂愁。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      },
+      "female": {
+        "fate": "否極泰來",
+        "pattern": "中上",
+        "fortune_index": "80%（滿分為95%）",
+        "lifespan": "82歲",
+        "wealth": "偏財運",
+        "marriage_age": "22-30歲",
+        "verse": "此命推來比郎強，婚姻大事礙無防。中年走過坎坷地，末年漸經行前強。",
+        "analysis_summary": "命主財運不錯，而且理財能力很強，尤其是結婚之後，更是家中賺錢能手，不過對另一半不是很滿意。",
+        "has_full_analysis": true
+      }
+    },
+    "31": {
+      "label_zh": "三兩一",
+      "detail_url": "https://www.com1.tw/gu/chapter2/11",
+      "male": {
+        "fate": "衣食無憂",
+        "pattern": "中上",
+        "fortune_index": "78%（滿分為95%）",
+        "lifespan": "83歲左右",
+        "wealth": "他鄉旺財",
+        "marriage_age": "28-40歲",
+        "verse": "奔走勞碌苦中求，何日雲開見日頭。難得祖基家可破，中末衣食漸無憂。",
+        "analysis_summary": "命主雖然自身的事業運勢一般般，但是自己也沒有安於現狀。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "先苦後甜",
+        "pattern": "中上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "80歲左右",
+        "wealth": "勤勞致富",
+        "marriage_age": "26-30歲",
+        "verse": "早年行運在忙碌，勞碌奔波苦中求。費力勞心把家立，後來晚景無憂愁。",
+        "analysis_summary": "命主早年時期，常常奔波在外。",
+        "has_full_analysis": true
+      }
+    },
+    "32": {
+      "label_zh": "三兩二",
+      "detail_url": "https://www.com1.tw/gu/chapter2/12",
+      "male": {
+        "fate": "風調雨順",
+        "pattern": "上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "80歲以上",
+        "wealth": "財運佳",
+        "marriage_age": "28-35歲",
+        "verse": "",
+        "analysis_summary": "命主年輕的時候總會遇到大大小小的阻礙和難題，尤其是在財運方面，雖然賺的多，但花出去的也多。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "命中帶吉",
+        "pattern": "中上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "63 -81歲",
+        "wealth": "財運極好",
+        "marriage_age": "24-28歲",
+        "verse": "時逢運來帶吉神，縱有凶星轉灰塵。真變假來假成真，結拜弟妹當親生。",
+        "analysis_summary": "命主的出生八字非常好，生來就遇到吉神，這就意味著命主各方面運氣都很好，就算在生活中遇到困難也能很快化解。",
+        "has_full_analysis": true
+      }
+    },
+    "33": {
+      "label_zh": "三兩三",
+      "detail_url": "https://www.com1.tw/gu/chapter2/13",
+      "male": {
+        "fate": "富貴根基",
+        "pattern": "中上",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "83歲左右",
+        "wealth": "偏財運",
+        "marriage_age": "30-40歲",
+        "verse": "早年作事皆難成，千方百計枉費神。半世自如流水去，後來運到得黃金。",
+        "analysis_summary": "命主前半生和後半生命運相差很大，早年時期，感覺做什麼事情都不順利，絞盡腦汁用什麼方法，都感覺達不到自己想要的效果，而後半生的財運卻猶如神助，輕輕鬆鬆就能夠搞定任何難題。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "體弱多病",
+        "pattern": "中",
+        "fortune_index": "72%（滿分為95%）",
+        "lifespan": "60歲左右",
+        "wealth": "財運平平",
+        "marriage_age": "24-28歲",
+        "verse": "",
+        "analysis_summary": "命主生來八字弱，年輕的時候會遇到一些難忘的遭遇。",
+        "has_full_analysis": true
+      }
+    },
+    "34": {
+      "label_zh": "三兩四",
+      "detail_url": "https://www.com1.tw/gu/chapter2/14",
+      "male": {
+        "fate": "離祖成家，自成自立之命。",
+        "pattern": "中",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "78歲",
+        "wealth": "不能聚錢，適宜外出求財",
+        "marriage_age": "",
+        "verse": "此命福氣果如何，僧道門中衣祿多，離祖出家方為妙，朝晚拜佛念彌陀。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      },
+      "female": {
+        "fate": "勞碌命",
+        "pattern": "中下",
+        "fortune_index": "68%（滿分為95%）",
+        "lifespan": "77歲左右",
+        "wealth": "財運極差",
+        "marriage_age": "28-35歲",
+        "verse": "矮巴勾棗難撈枝，謀望求財空費力。婚姻三娶兩次離，看破紅塵最相宜。",
+        "analysis_summary": "命主的一生就如一棵身形矮小的刺棗樹，怎麼長都難從灌木叢中長成參天大樹。",
+        "has_full_analysis": true
+      }
+    },
+    "35": {
+      "label_zh": "三兩五",
+      "detail_url": "https://www.com1.tw/gu/chapter2/15",
+      "male": {
+        "fate": "枯木逢春",
+        "pattern": "中",
+        "fortune_index": "76%（滿分為95%）",
+        "lifespan": "57歲-69歲、81歲左右",
+        "wealth": "財運欠佳",
+        "marriage_age": "35-42歲",
+        "verse": "平生福祿不周全，祖業基礎亦少傳。節約持家宜保守，時來衣食勝從前。",
+        "analysis_summary": "命主生平事業財運欠佳，家中也沒有人能夠幫的到自己。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "命運多舛",
+        "pattern": "下",
+        "fortune_index": "62%（滿分為95%）",
+        "lifespan": "58歲-83歲",
+        "wealth": "財運平平",
+        "marriage_age": "28-35歲",
+        "verse": "女子走冰怕冰薄，出行交易受殘霜。婚姻周郎休此意，官司口舌須相加。",
+        "analysis_summary": "命主生性比較敏感多疑，無論是事業上還是婚姻上，常常還沒有行動就開始害怕結果不好而打退堂鼓。",
+        "has_full_analysis": true
+      }
+    },
+    "36": {
+      "label_zh": "三兩六",
+      "detail_url": "https://www.com1.tw/gu/chapter2/16",
+      "male": {
+        "fate": "福星常伴",
+        "pattern": "中上",
+        "fortune_index": "78%（滿分為95%）",
+        "lifespan": "57歲、88歲",
+        "wealth": "財旺",
+        "marriage_age": "32-45歲",
+        "verse": "不須勞祿過平生，單獨成家福不輕。早有福星常照命，任君行去百般成。",
+        "analysis_summary": "命主很適合自主創業，雖然創業之路非常的辛苦，但是命主遇到困難能百折不撓、寵辱不驚，加上生來更有福星常伴左右。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "貴人相助",
+        "pattern": "中上",
+        "fortune_index": "76%（滿分為95%）",
+        "lifespan": "59歲左右、84歲左右",
+        "wealth": "財運佳",
+        "marriage_age": "24-28歲",
+        "verse": "憂愁常鎖兩眉間，家業掛心不等閒。從今以後防口角，任意行移不相關。",
+        "analysis_summary": "命主生平賢良淑德，勤奮刻苦，常常為了整個家操碎了心。",
+        "has_full_analysis": true
+      }
+    },
+    "37": {
+      "label_zh": "三兩七",
+      "detail_url": "https://www.com1.tw/gu/chapter2/17",
+      "male": {
+        "fate": "命比紙薄",
+        "pattern": "中下",
+        "fortune_index": "70%（滿分為95%）",
+        "lifespan": "77歲左右",
+        "wealth": "財運極差",
+        "marriage_age": "35-42歲",
+        "verse": "此命個別事無成，弟兄少力自孤行。雖然祖業須微有，來得明時去不明。",
+        "analysis_summary": "骨重三兩七錢的男性，不僅財運欠佳，而且親朋好友都幫不了你。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "勞碌命",
+        "pattern": "中下",
+        "fortune_index": "62%（滿分為95%）",
+        "lifespan": "58-63歲左右、79歲左右",
+        "wealth": "財運較差",
+        "marriage_age": "24-29歲",
+        "verse": "女命推來運未能，勞碌奔波一場空。好似俊鳥在籠鎖，中年未限淒秋風。",
+        "analysis_summary": "命主一生很努力，但運氣較差。",
+        "has_full_analysis": true
+      }
+    },
+    "38": {
+      "label_zh": "三兩八",
+      "detail_url": "https://www.com1.tw/gu/chapter2/18",
+      "male": {
+        "fate": "絕處逢生",
+        "pattern": "中上",
+        "fortune_index": "78%（滿分為95%）",
+        "lifespan": "75歲左右",
+        "wealth": "財旺",
+        "marriage_age": "32-42歲",
+        "verse": "一身骨肉最清高，早入科門姓名揚。待到年方三六九，脫掉藍衫換紅袍。",
+        "analysis_summary": "命主一生命運沒有最好只有更好，年少學業有成，工作後也是受到領導賞識，人人敬佩，財運滾滾。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "吉上加吉",
+        "pattern": "中上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "57歲、68歲左右",
+        "wealth": "財旺",
+        "marriage_age": "24-28歲",
+        "verse": "鳳鳴岐山聞四方，女命逢此大吉昌。走失夫君音有信，晚年衣祿財盈箱。",
+        "analysis_summary": "鳳鳴岐山的典故說的是周朝興盛前，岐山有鳳凰棲息鳴叫，人們認為鳳凰是由於文王的德政才來的，是周興盛的吉兆。",
+        "has_full_analysis": true
+      }
+    },
+    "39": {
+      "label_zh": "三兩九",
+      "detail_url": "https://www.com1.tw/gu/chapter2/19",
+      "male": {
+        "fate": "絕處逢生",
+        "pattern": "中下",
+        "fortune_index": "68%（滿分為95%）",
+        "lifespan": "77歲左右",
+        "wealth": "獨自求財",
+        "marriage_age": "30-38歲",
+        "verse": "此命一生運不通，勤奮功課盡皆空。苦心苦力成家計，待到那時一夢中。",
+        "analysis_summary": "命主一生運勢不是很好，就算自己勤奮努力，也如竹籃打水枉費功。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "勞碌命",
+        "pattern": "中下",
+        "fortune_index": "72%（滿分為95%）",
+        "lifespan": "71歲左右",
+        "wealth": "財運平平",
+        "marriage_age": "24-28歲",
+        "verse": "此命來時運費多，此作推車受折磨。山路崎嶇吊下耳，左插右安安不著。",
+        "analysis_summary": "命主不僅天生勞碌命，常年奔波在外，而且一生經歷坎坷，飽經風霜，卻如竹籃打水一場空。",
+        "has_full_analysis": true
+      }
+    },
+    "40": {
+      "label_zh": "四兩",
+      "detail_url": "https://www.com1.tw/gu/chapter2/20",
+      "male": {
+        "fate": "晚年有福",
+        "pattern": "中",
+        "fortune_index": "72%（滿分為95%）",
+        "lifespan": "77歲左右",
+        "wealth": "事業運旺",
+        "marriage_age": "25-35歲",
+        "verse": "平生衣祿是綿長，件件心中自主張。前面風霜多受過，後來必定享安康。",
+        "analysis_summary": "命主出生在大富大貴之家，不僅衣食富裕、身體健康，加上自己獨立自主性很強，因此財運事業都不錯。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "晚年享福",
+        "pattern": "中",
+        "fortune_index": "68%（滿分為95%）",
+        "lifespan": "79歲左右",
+        "wealth": "財運平平",
+        "marriage_age": "22-25歲",
+        "verse": "目前月令運不良，千辛萬苦受煎熬。女身受得多苦難，晚年福祿比密甜。",
+        "analysis_summary": "命主平生多苦難，尤其是早年時期，可能會遭遇各種各樣的艱難困苦。",
+        "has_full_analysis": true
+      }
+    },
+    "41": {
+      "label_zh": "四兩一",
+      "detail_url": "https://www.com1.tw/gu/chapter2/21",
+      "male": {
+        "fate": "逍遙自在",
+        "pattern": "中上",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "47歲、66歲左右",
+        "wealth": "他鄉求財",
+        "marriage_age": "32-42歲",
+        "verse": "此命推來大不同，為人能幹勝凡庸。中年還有逍遙福，不比前時運未通。",
+        "analysis_summary": "骨重四兩一錢的命主一生命運非常好，不僅能說會道，而且為人處事的能力更是令人佩服。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "享福之命",
+        "pattern": "中上",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "48歲/67歲",
+        "wealth": "掌家財",
+        "marriage_age": "早婚",
+        "verse": "此命推來一般般，女子為人很非凡。中年逍遙多自在，晚年更比中年強。",
+        "analysis_summary": "四兩一錢屬於中上命格，尤其是女性朋友，女子更比男兒強。",
+        "has_full_analysis": true
+      }
+    },
+    "42": {
+      "label_zh": "四兩二",
+      "detail_url": "https://www.com1.tw/gu/chapter2/22",
+      "male": {
+        "fate": "勞祿命",
+        "pattern": "中",
+        "fortune_index": "74%（滿分為95%）",
+        "lifespan": "78歲左右",
+        "wealth": "財運差",
+        "marriage_age": "28-34歲",
+        "verse": "得寬懷處且寬懷，何用雙眉皺不開。若使中年命運濟，通時名利一齊來。",
+        "analysis_summary": "命主生性比較固執，而且很愛面子，在人際交往中，常常會得理不饒人。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "時來運轉",
+        "pattern": "中",
+        "fortune_index": "74%（滿分為95%）",
+        "lifespan": "79歲左右",
+        "wealth": "財運平平",
+        "marriage_age": "23-28歲",
+        "verse": "枯井破廢已多年，一朝泉水出來鮮。資生濟竭人稱美，來運轉喜自然時。",
+        "analysis_summary": "命主生平運氣就像破廢多年的枯井一樣，從來沒有好過。",
+        "has_full_analysis": true
+      }
+    },
+    "43": {
+      "label_zh": "四兩三",
+      "detail_url": "https://www.com1.tw/gu/chapter2/23",
+      "male": {
+        "fate": "福祿厚重",
+        "pattern": "中上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "80歲左右",
+        "wealth": "聚財",
+        "marriage_age": "28-32歲",
+        "verse": "為人心性最聰明，作事軒昂近貴人。衣祿一生天數定，不須勞碌過平生。",
+        "analysis_summary": "命主生性聰明機警，做事能力又很強，又有貴人相助，無論做什麼事都是順風順水，馬到功成。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "步步登高",
+        "pattern": "中上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "80歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "22-24歲",
+        "verse": "推車靠涯道路通，女名求財也無窮。婚姻出配無阻礙，疾病口舌離身躬。",
+        "analysis_summary": "這裡有提到一個故事，就是一個人在泥濘的道路上艱難的推著車前行，忽熱感覺全身充滿了力量，然後快速的到達目的地。",
+        "has_full_analysis": true
+      }
+    },
+    "44": {
+      "label_zh": "四兩四",
+      "detail_url": "https://www.com1.tw/gu/chapter2/24",
+      "male": {
+        "fate": "漸入佳境",
+        "pattern": "中",
+        "fortune_index": "80%（滿分為95%）",
+        "lifespan": "85歲左右",
+        "wealth": "財運平平",
+        "marriage_age": "25-34歲",
+        "verse": "萬事由天莫苦求，須知福祿命裡收。少壯名利難如意，晚景欣然更不憂。",
+        "analysis_summary": "命主的一生冥冥之中自有天注定，但是命主在遇到錢財方面的問題，一定要小心謹慎。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "晚年有福",
+        "pattern": "中下",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "85歲左右",
+        "wealth": "財運平平",
+        "marriage_age": "22-24歲",
+        "verse": "夜夢金銀醒來空，立志謀業運不通。婚姻難成交易散，夫君走失不見蹤。",
+        "analysis_summary": "此命格的主人，一生運勢非常差。",
+        "has_full_analysis": true
+      }
+    },
+    "45": {
+      "label_zh": "四兩五",
+      "detail_url": "https://www.com1.tw/gu/chapter2/25",
+      "male": {
+        "fate": "孤立無援",
+        "pattern": "中",
+        "fortune_index": "76%（滿分為95%）",
+        "lifespan": "75歲左右",
+        "wealth": "事業運旺",
+        "marriage_age": "34-42歲",
+        "verse": "名利推來竟若何，前番辛苦後奔波。命中難養男與女，骨肉攙扶更未幾。",
+        "analysis_summary": "四兩五錢男命的命運怎麼樣，這裡只能告訴你，命主一生都屬於在外奔波的勞苦之命。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "勞碌命",
+        "pattern": "中下",
+        "fortune_index": "64%（滿分為95%）",
+        "lifespan": "73歲左右",
+        "wealth": "財運差",
+        "marriage_age": "24-28歲",
+        "verse": "女命終身駁雜多，六親骨肉不相助。命中男女都難養，勞碌辛苦還奔波。",
+        "analysis_summary": "命主生平運勢多坎坷，不僅得不到親人的幫助，婚後還可能面臨著夫妻生活不合，兒女不好養活，（這裡指的可能是子女）又無依無靠，一生奔波辛勞的命運。",
+        "has_full_analysis": true
+      }
+    },
+    "46": {
+      "label_zh": "四兩六",
+      "detail_url": "https://www.com1.tw/gu/chapter2/26",
+      "male": {
+        "fate": "衣祿無虧",
+        "pattern": "中上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "73歲左右",
+        "wealth": "財運廣",
+        "marriage_age": "28-34歲",
+        "verse": "東西南北盡皆通，更姓移居別祖宗。衣祿無虧天數定，中年暮景更昌隆。",
+        "analysis_summary": "命主一生無論往哪個方向發展，都會稱心如意、順風順水。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "花好月圓",
+        "pattern": "中上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "73歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "24-28歲",
+        "verse": "孤舟行水離沙灘，女命出外早遠家。是非口舌皆無礙，婚姻合配紫微房。",
+        "analysis_summary": "命主早年生活比較貧困，為了改變現狀，很早就獨自一人背井離鄉，出外闖蕩。",
+        "has_full_analysis": true
+      }
+    },
+    "47": {
+      "label_zh": "四兩七",
+      "detail_url": "https://www.com1.tw/gu/chapter2/27",
+      "male": {
+        "fate": "末年得福",
+        "pattern": "中上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "59歲、82歲左右",
+        "wealth": "財源滾滾",
+        "marriage_age": "28-35歲",
+        "verse": "此命推來旺末年，妻榮子貴自怡然。平生原有滔滔福，可有財源如水泉。",
+        "analysis_summary": "此命主一生之中最旺的階段在晚年，財運就像那源源不斷的泉水，不僅豐衣足食、名利雙收，而且兒女孝順有前途、夫妻感情和諧幸福。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "否極泰來",
+        "pattern": "中",
+        "fortune_index": "72%（滿分為95%）",
+        "lifespan": "59歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "25-30歲",
+        "verse": "時來運轉吉氣發，多年枯木又開花。枝葉重生多茂盛，凡人見了凡人誇。",
+        "analysis_summary": "命主屬於非常好的命格，雖然一生會遇到低潮的時候，但是一旦壞運壞到一定境界，那麼好運也就自然來了。",
+        "has_full_analysis": true
+      }
+    },
+    "48": {
+      "label_zh": "四兩八",
+      "detail_url": "https://www.com1.tw/gu/chapter2/28",
+      "male": {
+        "fate": "初運難展",
+        "pattern": "中下",
+        "fortune_index": "65%（滿分為95%）",
+        "lifespan": "77歲左右",
+        "wealth": "財運差",
+        "marriage_age": "晚婚",
+        "verse": "初年運道未曾亨，若是蹉跎再不興。兄弟六親皆無靠，一惹事業晚寬懷。",
+        "analysis_summary": "命主早年時期，運氣財運不佳。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "晚年有福",
+        "pattern": "中上",
+        "fortune_index": "76%（滿分為95%）",
+        "lifespan": "73歲左右",
+        "wealth": "財運差",
+        "marriage_age": "26-32歲",
+        "verse": "一朵鮮花鏡中開，看著極好取不來。勸你休把鏡花想，此命推來主可癲。",
+        "analysis_summary": "這裡奉勸此命格的人，不要追求一些看似美好，實際上是無法實現的事物。",
+        "has_full_analysis": true
+      }
+    },
+    "49": {
+      "label_zh": "四兩九",
+      "detail_url": "https://www.com1.tw/gu/chapter2/29",
+      "male": {
+        "fate": "光宗耀祖",
+        "pattern": "中上",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "73歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "30-35歲",
+        "verse": "此命推來福不輕，自成自立顯宅門。素來富朱紫欽敬，使婢差奴過一生。",
+        "analysis_summary": "命主一生財運福氣非常好，而且能夠通過自己的能力，完成了光宗耀祖的事業。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "旺夫命",
+        "pattern": "中上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "77歲左右",
+        "wealth": "財旺",
+        "marriage_age": "25-30歲",
+        "verse": "此命推來福不輕，女子隨君顯門庭。容貌美麗惹人愛，銀錢富足萬事成。",
+        "analysis_summary": "命主一生福運很好，有旺夫運。",
+        "has_full_analysis": true
+      }
+    },
+    "50": {
+      "label_zh": "五兩",
+      "detail_url": "https://www.com1.tw/gu/chapter2/30",
+      "male": {
+        "fate": "豐衣足食",
+        "pattern": "中下",
+        "fortune_index": "64%（滿分為95%）",
+        "lifespan": "69歲左右",
+        "wealth": "易聚易散",
+        "marriage_age": "28-35歲左右",
+        "verse": "為名為利終日勞，中年福祿也多遭。老來自有財星照，勝似前翻每日高。",
+        "analysis_summary": "命主為了過上好日子，贏得好威望，終日操勞在外。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "早年辛苦",
+        "pattern": "中",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "70歲左右",
+        "wealth": "易聚易散",
+        "marriage_age": "26-30歲",
+        "verse": "馬氏太公不相和，好命逢此憂凝多。恩人無義反為仇，是非平地起風波。",
+        "analysis_summary": "馬氏和太公本身屬於很好的命運，但是在遇到彼此之後，就出現了各種各樣的憂慮。",
+        "has_full_analysis": true
+      }
+    },
+    "51": {
+      "label_zh": "五兩一",
+      "detail_url": "https://www.com1.tw/gu/chapter2/31",
+      "male": {
+        "fate": "勤儉成家",
+        "pattern": "中上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "80歲左右",
+        "wealth": "財運佳",
+        "marriage_age": "30-38歲",
+        "verse": "一生榮華萬事通，不須勞碌自享豐。弟兄叔侄皆如意，家業成時福祿宏。",
+        "analysis_summary": "命主一生萬事順利，不需要特別努力的工作，就能夠豐衣足食，財運滾滾來。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "命中有吉",
+        "pattern": "中上",
+        "fortune_index": "85%（滿分為95%）",
+        "lifespan": "80歲左右",
+        "wealth": "財運好",
+        "marriage_age": "25歲-30歲",
+        "verse": "肥羊失群入山崗，餓虎逢之把口張。適口充飢心歡喜，女命八字大吉昌。",
+        "analysis_summary": "命主的命運不錯，一生之中能夠遇到非常好的機遇。",
+        "has_full_analysis": true
+      }
+    },
+    "52": {
+      "label_zh": "五兩二",
+      "detail_url": "https://www.com1.tw/gu/chapter2/32",
+      "male": {
+        "fate": "順風順水",
+        "pattern": "中上",
+        "fortune_index": "86%（滿分為95%）",
+        "lifespan": "83歲左右",
+        "wealth": "易聚易散",
+        "marriage_age": "28-32歲",
+        "verse": "一世榮華事事能，何必勞碌天然盈。家族欣然事皆好，家業豐亨自稱心。",
+        "analysis_summary": "命主一生無論是做什麼事情，基本上都是很順利的。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "謀事在人",
+        "pattern": "中",
+        "fortune_index": "80%（滿分為95%）",
+        "lifespan": "83歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "24-28歲",
+        "verse": "順風行舟扯起帆，上天又助一順風。不用費力逍遙去，任意而行大亨通。",
+        "analysis_summary": "命運是天注定的，而福禍的發生卻和我們自己的平時的言語舉止有很大的關聯。",
+        "has_full_analysis": true
+      }
+    },
+    "53": {
+      "label_zh": "五兩三",
+      "detail_url": "https://www.com1.tw/gu/chapter2/33",
+      "male": {
+        "fate": "步步高陞",
+        "pattern": "中上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "82歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "26-32歲",
+        "verse": "此格推來富氣通，興家立業在命中。一生福祿安排定，卻是人間一富翁。",
+        "analysis_summary": "骨重五兩三錢的八字命格非常好，不是生來就處於優越的環境之中，就是在發家致富的道路上一帆風順、步步高陞。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "安居樂業",
+        "pattern": "中上",
+        "fortune_index": "85%（滿分為95%）",
+        "lifespan": "85歲左右",
+        "wealth": "財運佳",
+        "marriage_age": "24-28歲",
+        "verse": "此命相貌眉活秀，文武雙全功名成。一生衣祿皆無缺，可算世上有福人。",
+        "analysis_summary": "命主生來就長得眉清目秀、斯斯文文，實際上活潑好動，積極外向。",
+        "has_full_analysis": true
+      }
+    },
+    "54": {
+      "label_zh": "五兩四",
+      "detail_url": "https://www.com1.tw/gu/chapter2/34",
+      "male": {
+        "fate": "事在人為",
+        "pattern": "中",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "77歲左右",
+        "wealth": "財運佳",
+        "marriage_age": "26-35歲",
+        "verse": "此命推來皆聰明，詩書滿腹看功成。豐衣足食自然穩，正是人間有福人。",
+        "analysis_summary": "要問這個命主的命運如何，這裡可以很確定的告訴大家，此命格的人都很聰明，而命主事業有成的關鍵，主要還是要看命主自己的學習能力和努力程度。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "女強男弱",
+        "pattern": "中",
+        "fortune_index": "72%（滿分為95%）",
+        "lifespan": "55歲、67歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "26-30歲",
+        "verse": "學問滿腹運氣強，謀事求財大吉祥。出行交易多得穩，到處享通姓名揚。",
+        "analysis_summary": "命主學富五車、滿腹經綸，財運福氣樣樣旺。",
+        "has_full_analysis": true
+      }
+    },
+    "55": {
+      "label_zh": "五兩五",
+      "detail_url": "https://www.com1.tw/gu/chapter2/35",
+      "male": {
+        "fate": "晚年得福",
+        "pattern": "中",
+        "fortune_index": "76%（滿分為95%）",
+        "lifespan": "80歲以上",
+        "wealth": "聚財難",
+        "marriage_age": "28-32歲",
+        "verse": "走馬揚鞭爭名利，少年作事費籌論。一朝福祿財源至，富貴榮華大有期。",
+        "analysis_summary": "命主一生費盡心思地追求所謂的名利，但是年輕的時候，在處事方面過度自負、欠缺考慮，走了很多彎路，也是勞心勞力。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "晚年有福",
+        "pattern": "中",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "60歲左右",
+        "wealth": "偏財運",
+        "marriage_age": "25-28歲",
+        "verse": "發政旅仁志量高，女命求財任逍遙。交捨婚姻多有意，無君出外有音耗。",
+        "analysis_summary": "屬於此命格的女性朋友，非常有上進心、有志向。",
+        "has_full_analysis": true
+      }
+    },
+    "56": {
+      "label_zh": "五兩六",
+      "detail_url": "https://www.com1.tw/gu/chapter2/36",
+      "male": {
+        "fate": "懷才不遇",
+        "pattern": "中",
+        "fortune_index": "79%（滿分為95%）",
+        "lifespan": "82歲左右",
+        "wealth": "財運佳",
+        "marriage_age": "28-32歲",
+        "verse": "",
+        "analysis_summary": "命主生性聰明、懂禮節，財運福氣也時常伴他左右。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "福壽安康",
+        "pattern": "中上",
+        "fortune_index": "85%（滿分為95%）",
+        "lifespan": "83歲左右",
+        "wealth": "財運佳",
+        "marriage_age": "24-28歲",
+        "verse": "明珠輝吐離埃來，女命口角消散開。走失郎君當兩歸，交易有成永無災。",
+        "analysis_summary": "命主天生氣質不凡，就算是出生在普通家庭，也自帶高貴典雅的氣質。",
+        "has_full_analysis": true
+      }
+    },
+    "57": {
+      "label_zh": "五兩七",
+      "detail_url": "https://www.com1.tw/gu/chapter2/37",
+      "male": {
+        "fate": "福祿雙全",
+        "pattern": "中",
+        "fortune_index": "76%（滿分為95%）",
+        "lifespan": "73歲左右",
+        "wealth": "財旺",
+        "marriage_age": "30-37歲",
+        "verse": "福祿豐盈萬事全，一身榮耀顯雙親。名揚威震人爭羨，處世逍遙似遇春。",
+        "analysis_summary": "命主命中注定財運和福氣極佳，而且能夠憑借自身的本領，讓父母感到驕傲自豪。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "錦上添花",
+        "pattern": "中上",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "76歲左右",
+        "wealth": "正財",
+        "marriage_age": "24-28歲",
+        "verse": "",
+        "analysis_summary": "命主本身才華橫溢，但總是遇不到那個伯樂。",
+        "has_full_analysis": true
+      }
+    },
+    "58": {
+      "label_zh": "五兩八",
+      "detail_url": "https://www.com1.tw/gu/chapter2/38",
+      "male": {
+        "fate": "官祿之命",
+        "pattern": "中",
+        "fortune_index": "76%（滿分為95%）",
+        "lifespan": "83歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "28-32歲",
+        "verse": "平生福祿自然來，名利榮貴壽綿牽。雁塔題名為貴客，紫袍玉帶走金階。",
+        "analysis_summary": "命主一生命運非常好，“雁塔題名”代表的是學業有成，“紫袍玉帶”代表的地位顯赫。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "勞碌奔波",
+        "pattern": "中下",
+        "fortune_index": "75%（滿分為95%）",
+        "lifespan": "65歲左右",
+        "wealth": "正財",
+        "marriage_age": "24-28歲",
+        "verse": "此命推來轉悠悠，時運未來莫強求。幸得今日重反點，自有好運在後頭。",
+        "analysis_summary": "命主的一生看似碌碌無為、沒有盼頭，那只是可能是時機未到而已。",
+        "has_full_analysis": true
+      }
+    },
+    "59": {
+      "label_zh": "五兩九",
+      "detail_url": "https://www.com1.tw/gu/chapter2/39",
+      "male": {
+        "fate": "命中有貴人",
+        "pattern": "中上",
+        "fortune_index": "79%（滿分為95%）",
+        "lifespan": "80歲左右",
+        "wealth": "財運佳",
+        "marriage_age": "25-28歲",
+        "verse": "細推此格妙且清，有高才六經通。甲第之中應有分，揚鞭走馬顯威榮。",
+        "analysis_summary": "這個命格看似一般般，但是仔細一看此命格的人一生命運不一般。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "福祿自足",
+        "pattern": "中下",
+        "fortune_index": "62%（滿分為95%）",
+        "lifespan": "86歲左右",
+        "wealth": "財運偏差",
+        "marriage_age": "24-28歲",
+        "verse": "雨雪載途活泥濘，交易不定難出行。疾病拉慢婚姻事，謀望求財事難成。",
+        "analysis_summary": "命主財運福氣不佳，外出求財經常會遇到各種不順利，這裡比喻說，出門遇到不好的天氣就算了，就連出門走的那條路都是非常難走的泥濘之路。",
+        "has_full_analysis": true
+      }
+    },
+    "60": {
+      "label_zh": "六兩",
+      "detail_url": "https://www.com1.tw/gu/chapter2/40",
+      "male": {
+        "fate": "光宗耀祖",
+        "pattern": "中",
+        "fortune_index": "78%（滿分為95%）",
+        "lifespan": "77歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "26-30歲",
+        "verse": "一朝金榜受皇恩，顯祖榮宗立大功。衣食定然多充裕，田園財帛更豐盈。",
+        "analysis_summary": "此命格的一生運勢非常好，尤其是學業運，當你金榜題名之後，必定能夠光宗耀祖有大能耐。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "大吉大利",
+        "pattern": "中上",
+        "fortune_index": "80%（滿分為95%）",
+        "lifespan": "73歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "",
+        "verse": "女命八字喜氣和，謀望求財吉慶多。口舌漸消疾病少，夫君走失歸老巢。",
+        "analysis_summary": "命主八字不錯，一生運氣都很好，求財之路很順利，而且桃花運很好，深得異性喜歡。",
+        "has_full_analysis": true
+      }
+    },
+    "61": {
+      "label_zh": "六兩一",
+      "detail_url": "https://www.com1.tw/gu/chapter2/41",
+      "male": {
+        "fate": "名利雙收",
+        "pattern": "中上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "77歲左右",
+        "wealth": "財運極旺",
+        "marriage_age": "26-30歲",
+        "verse": "不作朝中金榜客，定為世上大財翁。聰明天賦經書熟，名顯高科自是榮。",
+        "analysis_summary": "命主的命格很不錯，而且天資聰明、學習能力很強。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "一波三折",
+        "pattern": "中上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "79歲左右",
+        "wealth": "財運佳",
+        "marriage_age": "24-27歲左右",
+        "verse": "緣木求魚事多難，雖不得魚無害反。若是行險弄巧地，事不遂心枉安凡。",
+        "analysis_summary": "命主一生命運好不好，其實還是要看自己平時的言行如何。",
+        "has_full_analysis": true
+      }
+    },
+    "62": {
+      "label_zh": "六兩二",
+      "detail_url": "https://www.com1.tw/gu/chapter2/42",
+      "male": {
+        "fate": "光宗耀祖",
+        "pattern": "上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "85歲左右",
+        "wealth": "財運極佳",
+        "marriage_age": "26-30歲",
+        "verse": "此命生來福不窮，讀書必定顯親宗。紫衣金帶為丞相，富貴榮華皆可隆。",
+        "analysis_summary": "命主出生就屬於福分特別好的命，如果能夠認真學習提升自身修養，將來一定能夠光耀門庭的。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "事事順心",
+        "pattern": "上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "85歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "24-28歲",
+        "verse": "指日昇高氣向新，走失待人有音信。好命遇事遂心好，伺病口舌皆除根。",
+        "analysis_summary": "命主一生運氣不錯，可以說是事事稱心、事事如意，就連失蹤多年的親人都能夠再次相遇。",
+        "has_full_analysis": true
+      }
+    },
+    "63": {
+      "label_zh": "六兩三",
+      "detail_url": "https://www.com1.tw/gu/chapter2/43",
+      "male": {
+        "fate": "長壽上格之命。",
+        "pattern": "上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "78歲左右",
+        "wealth": "正財旺",
+        "marriage_age": "24-28歲",
+        "verse": "命主為官福祿長，得來富貴實豐常。名題金塔傳金榜，定中高科天下揚。",
+        "analysis_summary": "屬於此命格的人長大後不僅能夠當大官，而且屬於非常有福氣的人。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "衣祿無虧之命",
+        "pattern": "中",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "74歲左右",
+        "wealth": "財運一般",
+        "marriage_age": "22-25歲",
+        "verse": "五官脫運難抬頭，婦命須當把財求。交易少時有人助，一生衣祿不須愁。",
+        "analysis_summary": "命主一生運勢跌宕起伏，而且要小心臉色不要破相，否則一生都很難轉運，這裡建議女性朋友在年輕的適合，一定要樹立好的金錢觀，這樣下半生自然會衣食無憂，財源滾滾來。",
+        "has_full_analysis": true
+      }
+    },
+    "64": {
+      "label_zh": "六兩四",
+      "detail_url": "https://www.com1.tw/gu/chapter2/44",
+      "male": {
+        "fate": "富貴之命",
+        "pattern": "上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "69歲左右",
+        "wealth": "正財旺",
+        "marriage_age": "23-26歲",
+        "verse": "此格威權不可當，紫袍金帶坐高堂，榮華富貴誰能及，積玉堆金滿儲倉。",
+        "analysis_summary": "此命格的人未來的地位顯赫，無論從事什麼事業，必定是這個行業的佼佼者。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "命中有貴人運",
+        "pattern": "上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "69歲左右",
+        "wealth": "財運旺",
+        "marriage_age": "22歲-25歲",
+        "verse": "群鳥增得出籠中，脫離災難顯威風，一朝得意福力至，東南西北任意行。",
+        "analysis_summary": "此命格的朋友一生運勢好壞與否，全部都掌握在自己的手上。",
+        "has_full_analysis": true
+      }
+    },
+    "65": {
+      "label_zh": "六兩五",
+      "detail_url": "https://www.com1.tw/gu/chapter2/45",
+      "male": {
+        "fate": "順風順水",
+        "pattern": "上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "85歲以上",
+        "wealth": "財運旺",
+        "marriage_age": "23-26歲",
+        "verse": "此命細推福不輕，富貴榮華孰與爭？定國安邦人極品，威聲照射四方聞。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      },
+      "female": {
+        "fate": "福運不錯",
+        "pattern": "上",
+        "fortune_index": "86%（滿分為95%）",
+        "lifespan": "64歲、85歲以上",
+        "wealth": "和氣生財",
+        "marriage_age": "22-25歲",
+        "verse": "女命推來福不輕，慈善為事受人敬，天降之王開基業，富貴容華八百年。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      }
+    },
+    "66": {
+      "label_zh": "六兩六",
+      "detail_url": "https://www.com1.tw/gu/chapter2/46",
+      "male": {
+        "fate": "大富大貴",
+        "pattern": "中上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "85歲以上",
+        "wealth": "財運旺",
+        "marriage_age": "25-28歲",
+        "verse": "此命凡間一富人，堆金積玉滿堂春。從來富貴由天定，正笏垂紳謁聖君。",
+        "analysis_summary": "此命格的男性朋友，乃是大富大貴之人。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "晚年得福",
+        "pattern": "下",
+        "fortune_index": "64%（滿分為95%）",
+        "lifespan": "48歲，60歲以上",
+        "wealth": "財運旺",
+        "marriage_age": "25-28歲",
+        "verse": "時來運轉閨閣樓，賢德淑女君子求。擊鼓樂之大吉慶，女命逢此喜悠悠。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      }
+    },
+    "67": {
+      "label_zh": "六兩七",
+      "detail_url": "https://www.com1.tw/gu/chapter2/47",
+      "male": {
+        "fate": "享福之人",
+        "pattern": "中上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "85歲以上",
+        "wealth": "祖產豐厚、財運旺",
+        "marriage_age": "24-26歲",
+        "verse": "此命生來福自宏，田園家業最高隆。平生衣祿盈豐足，一世榮華萬事通。",
+        "analysis_summary": "屬於此命格的男性朋友，生來就非常有福氣，而且一生財富和名利伴隨，衣食無憂。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "老年得福之命",
+        "pattern": "中",
+        "fortune_index": "64%（滿分為95%）",
+        "lifespan": "80歲",
+        "wealth": "財運偏差",
+        "marriage_age": "25-28歲",
+        "verse": "亂絲無頭定有頭，碰著閒事且暫推，交易出行無好處，謀事求財心不遂。",
+        "analysis_summary": "此命為人賢惠，善良心直口快，遇事不順，心待人憨厚，交姊妹骨肉皆如意，手足有情，中限運不佳，疾病未好，婚姻不巧，口舌瑣碎，做事顛倒，中限運不佳，家宅安寧，末限衣祿豐盈，家業一新，口刎必防，壽元八十歲。",
+        "has_full_analysis": true
+      }
+    },
+    "68": {
+      "label_zh": "六兩八",
+      "detail_url": "https://www.com1.tw/gu/chapter2/48",
+      "male": {
+        "fate": "天賜之福",
+        "pattern": "中上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "85歲以上",
+        "wealth": "家運財運旺",
+        "marriage_age": "24-26歲（早婚）",
+        "verse": "富貴由天莫苦求，萬般家計事須休。十年不比前番事，祖業根基飛古留。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      },
+      "female": {
+        "fate": "晚年得福",
+        "pattern": "中",
+        "fortune_index": "73%（滿分為95%）",
+        "lifespan": "79歲左右",
+        "wealth": "財運不佳",
+        "marriage_age": "25-28歲（晚婚）",
+        "verse": "水庭明月不可撈，女命早限命不高。交交易出行難獲利，未運終得漸見好。",
+        "analysis_summary": "命主自身運勢平平，可能要晚年才會逐漸有好轉。",
+        "has_full_analysis": true
+      }
+    },
+    "69": {
+      "label_zh": "六兩九",
+      "detail_url": "https://www.com1.tw/gu/chapter2/49",
+      "male": {
+        "fate": "富貴之命",
+        "pattern": "中上",
+        "fortune_index": "82%（滿分為95%）",
+        "lifespan": "85歲以上",
+        "wealth": "祖業多，宜守財",
+        "marriage_age": "24-26歲（早婚）",
+        "verse": "君是人間衣祿星，一身福壽世人欽。固然福祿由天定，安享榮華過一生。",
+        "analysis_summary": "祖業雖多，若不緊守也會落空，此乃惠受高位功名顯達之命也。",
+        "has_full_analysis": true
+      },
+      "female": {
+        "fate": "富貴之命",
+        "pattern": "中上",
+        "fortune_index": "84%（滿分為95%）",
+        "lifespan": "85歲以上",
+        "wealth": "財運好、正財、偏財",
+        "marriage_age": "22-25歲（早婚）",
+        "verse": "太公封祖不非凡，女子求財穩如山。交易合夥多吉慶，疾病口角消除安。",
+        "analysis_summary": "命主出生命運不凡，而且家境還不錯，尤其是女性朋友，未來事業財運都很好，而且健康方面也不錯，可能會有一些小毛病，但是都能夠及時得到治療。",
+        "has_full_analysis": true
+      }
+    },
+    "70": {
+      "label_zh": "七兩",
+      "detail_url": "https://www.com1.tw/gu/chapter2/50",
+      "male": {
+        "fate": "",
+        "pattern": "",
+        "fortune_index": "",
+        "lifespan": "",
+        "wealth": "",
+        "marriage_age": "",
+        "verse": "此命推來福祿宏，不須愁慮苦勞心，榮華富貴已天定，正笏垂紳拜紫宸。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      },
+      "female": {
+        "fate": "",
+        "pattern": "",
+        "fortune_index": "",
+        "lifespan": "",
+        "wealth": "",
+        "marriage_age": "",
+        "verse": "此命推來喜氣新，郎君遇著多遂心。女命交了順當運，富貴衣祿平樂生。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      }
+    },
+    "71": {
+      "label_zh": "七兩一",
+      "detail_url": "https://www.com1.tw/gu/chapter2/51",
+      "male": {
+        "fate": "",
+        "pattern": "",
+        "fortune_index": "",
+        "lifespan": "",
+        "wealth": "",
+        "marriage_age": "",
+        "verse": "此命生成大不同，公侯卿相在其中。一生自有逍遙福，富貴榮華極品隆。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      },
+      "female": {
+        "fate": "女強人命",
+        "pattern": "中上",
+        "fortune_index": "85%（滿分為95%）",
+        "lifespan": "85歲以上",
+        "wealth": "財運旺",
+        "marriage_age": "25—28歲左右",
+        "verse": "此命推來宏運交，不須再愁苦勞難。一生身有衣祿福，安享榮華勝班超。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      }
+    },
+    "72": {
+      "label_zh": "七兩二",
+      "detail_url": "https://www.com1.tw/gu/chapter2/52",
+      "male": {
+        "fate": "帝王之命",
+        "pattern": "上上",
+        "fortune_index": "95%（滿分為95%）",
+        "lifespan": "85歲以上",
+        "wealth": "財運好、得財、進財、正財",
+        "marriage_age": "24—30歲",
+        "verse": "此格世界罕有生，十代積善產此人。天上紫微來照命，統治萬民樂太平。",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      },
+      "female": {
+        "fate": "",
+        "pattern": "",
+        "fortune_index": "",
+        "lifespan": "",
+        "wealth": "",
+        "marriage_age": "",
+        "verse": "",
+        "analysis_summary": "",
+        "has_full_analysis": false
+      }
+    }
+  }
+}

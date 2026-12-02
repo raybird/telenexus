@@ -1,0 +1,216 @@
+# 宮位互動分析規則數據檔案
+# 定義三方四正+對宮的互動分析規則
+# 版本: 1.0.0
+# 創建日期: 2025-09-13
+
+data_metadata:
+  name: "宮位互動分析規則"
+  version: "1.0.0"
+  description: "三方四正+對宮的互動分析規則和計算方法"
+  author: "BMAD Astrology Framework"
+  created_date: "2025-09-13"
+  last_updated: "2026-10-01"
+  interaction_types: ["三方四正", "對宮", "刑", "沖"]
+
+# 三方四正分析規則
+three_harmony_analysis:
+  basic_concept:
+    name: "三方四正基本概念"
+    description: "三方四正是指命盤中三個宮位之間的互動關係"
+    principle: "三方四正代表人生三個重要領域的相互影響和制約"
+    
+  calculation_rules:
+    name: "三方四正計算規則"
+    description: "計算三方四正宮位的方法"
+    formula: "三方宮位 = 主宮位 + 4, 主宮位 + 8 (模12)"
+    example: "命宮三方：命宮(1) + 財帛宮(5) + 官祿宮(9)"
+    
+  palace_groups:
+    name: "三方四正宮位組合"
+    description: "十二宮位的三方四正組合"
+    groups:
+      - group: "命宮三方"
+        palaces: ["命宮", "財帛宮", "官祿宮"]
+        description: "代表個人能力、財富、事業的三角關係"
+        
+      - group: "兄弟宮三方"
+        palaces: ["兄弟宮", "疾厄宮", "田宅宮"]
+        description: "兄弟宮、疾厄宮、田宅宮互為三方"
+        
+      - group: "夫妻宮三方"
+        palaces: ["夫妻宮", "遷移宮", "福德宮"]
+        description: "代表感情、遷移、福氣的三角關係"
+        
+      - group: "子女宮三方"
+        palaces: ["子女宮", "奴僕宮", "父母宮"]
+        description: "子女宮、奴僕宮、父母宮互為三方"
+
+# 對宮分析規則
+opposite_palace_analysis:
+  basic_concept:
+    name: "對宮基本概念"
+    description: "對宮是指命盤中相對的兩個宮位"
+    principle: "對宮代表相互對立、相互補充的關係"
+    
+  calculation_rules:
+    name: "對宮計算規則"
+    description: "計算對宮的方法"
+    formula: "對宮 = 主宮位 + 6 (模12)"
+    example: "命宮對宮：命宮(1) + 遷移宮(7)"
+    
+  opposite_pairs:
+    name: "對宮組合"
+    description: "十二宮位的對宮組合"
+    pairs:
+      - pair: "命宮 ↔ 遷移宮"
+        description: "個人 vs 環境，內在 vs 外在"
+        
+      - pair: "兄弟宮 ↔ 奴僕宮"
+        description: "平輩 vs 下屬，朋友 vs 同事"
+        
+      - pair: "夫妻宮 ↔ 官祿宮"
+        description: "感情 vs 事業，家庭 vs 工作"
+        
+      - pair: "子女宮 ↔ 田宅宮"
+        description: "子女 vs 不動產，傳承 vs 積累"
+        
+      - pair: "財帛宮 ↔ 福德宮"
+        description: "財富 vs 福氣，物質 vs 精神"
+        
+      - pair: "疾厄宮 ↔ 父母宮"
+        description: "健康 vs 長輩，身體 vs 智慧"
+
+# 刑沖分析規則
+# 三刑、自刑依宮位地支判定，定義見 palace-relations.yaml 的 conflict_relations；本檔只保留六沖（即對宮）。
+aspect_analysis:
+  basic_concept:
+    name: "刑沖基本概念"
+    description: "刑沖是指命盤中特定宮位之間的緊張關係"
+    principle: "刑沖代表緊張、衝突、挑戰的關係"
+
+  calculation_rules:
+    name: "刑沖計算規則"
+    description: "計算刑沖宮位的方法"
+    formulas:
+      - formula: "六沖：主宮位 + 6 (模12)，即對宮"
+      - formula: "三刑、自刑：依宮位地支判定，見 palace-relations.yaml 的 conflict_relations"
+
+  aspect_types:
+    name: "刑沖類型"
+    description: "不同類型的刑沖關係"
+    types:
+      - type: "六沖"
+        description: "相隔6個宮位，代表直接對立"
+        intensity: "強烈"
+
+      - type: "三刑"
+        description: "依地支判定（寅巳申、丑戌未、子卯，以及辰午酉亥自刑），見 palace-relations.yaml 的 conflict_relations（three_penalties、self_penalties）"
+
+# 宮位互動強度評估
+# 注意：宮位互動強度一律以定性描述（強／中／弱等）並列出依據的宮位與星曜欄位，
+# 不得換算為數值分數或加權公式。
+interaction_intensity:
+  assessment_criteria:
+    name: "評估標準"
+    description: "評估宮位互動強度的標準"
+    criteria:
+      - criterion: "星曜配置"
+        description: "宮位內星曜的廟旺程度（主盤 JSON 不含廟旺陷，須讀取 chart_data.extended.starBrightness 且 extended._consistencyCheck.match === true 時方可採用；extended 不可用時標註「無法由命盤資料驗證」）"
+
+      - criterion: "四化影響"
+        description: "四化星對宮位的影響（依 chart_data.fourTransformations 與 StarA/StarB/StarC 上的四化標記）"
+
+      - criterion: "宮位強弱"
+        description: "宮位的強弱（定性描述，依星曜與四化配置判斷）"
+
+      - criterion: "互動關係"
+        description: "宮位間的互動關係強度（三方四正、對宮、刑沖）"
+
+  intensity_levels:
+    name: "強度等級"
+    description: "宮位互動強度的定性等級劃分"
+    levels:
+      - level: "極強"
+        description: "互動極其強烈，影響力巨大"
+
+      - level: "很強"
+        description: "互動很強，影響力明顯"
+
+      - level: "中等"
+        description: "互動中等，影響力一般"
+
+      - level: "較弱"
+        description: "互動較弱，影響力有限"
+
+      - level: "很弱"
+        description: "互動很弱，影響力微小"
+
+# 宮位互動分析模板
+interaction_analysis_templates:
+  three_harmony_template:
+    name: "三方四正分析模板"
+    structure:
+      - section: "三方配置"
+        content: ["主宮位", "三方宮位1", "三方宮位2", "整體配置"]
+        
+      - section: "互動分析"
+        content: ["相互影響", "制約關係", "協調程度", "衝突點"]
+        
+      - section: "運勢影響"
+        content: ["整體運勢", "各宮位影響", "平衡狀況", "發展建議"]
+        
+      - section: "行動建議"
+        content: ["積極行動", "注意事項", "平衡方法", "改善建議"]
+
+  opposite_palace_template:
+    name: "對宮分析模板"
+    structure:
+      - section: "對宮配置"
+        content: ["主宮位", "對宮位", "對立關係", "互補關係"]
+        
+      - section: "互動分析"
+        content: ["對立影響", "互補作用", "平衡狀況", "衝突點"]
+        
+      - section: "運勢影響"
+        content: ["整體運勢", "對立影響", "互補作用", "發展建議"]
+        
+      - section: "行動建議"
+        content: ["平衡方法", "注意事項", "改善建議", "發展方向"]
+
+# 宮位互動預測規則
+interaction_prediction:
+  prediction_methods:
+    name: "預測方法"
+    description: "基於宮位互動進行運勢預測的方法"
+    methods:
+      - method: "三方四正預測"
+        description: "基於三方四正關係預測運勢發展"
+
+      - method: "對宮預測"
+        description: "基於對宮關係預測運勢變化"
+
+      - method: "刑沖預測"
+        description: "基於刑沖關係預測運勢挑戰"
+
+  prediction_categories:
+    name: "預測類別"
+    description: "基於宮位互動的預測類別"
+    categories:
+      - category: "事業預測"
+        description: "基於官祿宮三方四正預測事業發展"
+        
+      - category: "財運預測"
+        description: "基於財帛宮三方四正預測財運變化"
+        
+      - category: "感情預測"
+        description: "基於夫妻宮三方四正預測感情發展"
+        
+      - category: "健康預測"
+        description: "基於疾厄宮三方四正預測健康狀況"
+
+# 版本歷史
+version_history:
+  - version: "1.0.0"
+    date: "2025-09-13"
+    changes: "初始版本，包含完整的宮位互動分析規則"
+    author: "BMAD Astrology Framework"

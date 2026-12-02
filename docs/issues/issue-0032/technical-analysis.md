@@ -76,3 +76,10 @@ D 的連帶修改：
 | 刪區塊並加 `--skip-agents-md` | 改動小；但照 `CLAUDE.md` 的提示跑一次沒帶旗標的 analyze 就會寫回去，`CLAUDE.md` 的統計也不再更新 |
 
 2026-12-02 使用者選獨立檔案。路徑在實作時定（候選 `bot/AGENTS.md`）；兩份 compose 一起改，`compose-parity` 照樣成立。舊部署根目錄的 `AGENTS.md` 升級後不再被掛載，留在原處不刪。
+
+## 實作發現（2026-12-02，Task 3.1）
+
+兩個問題都只在部署出現，開發機上看不到：部署的 `/app/skills` 只來自 release bundle（`release.yml` 的 `cp -R skills` 取 git checkout），映像本身不含 `skills/`。
+
+- **`.gitignore` 的 `data/` 擋掉技能自帶的資料**：bmad v4.1.0 新增 `assets/data/`（9 個檔），`bazi-weight-data.js` 直接 `require` 其中的 JSON。沒追蹤就不會進 bundle。加上 `!skills/**/data/`，根目錄的執行期 `data/` 照舊忽略。
+- **link 改變了 node 判斷模組格式的依據**：node 依腳本的真實路徑往上找最近的 `package.json`。以前內建技能複製在 `/app/workspace/.opencode/skills`，上層是 opencode 建的 `.opencode/package.json`（沒有 `type`，即 CommonJS；正式部署唯讀確認）；改成 link 後真實路徑在 `/app/skills`，往上找到的是 `/app/package.json`（`"type": "module"`），bmad 的腳本全用 `require`，會以 `require is not defined` 失敗。新增 `skills/package.json`（`"type": "commonjs"`），位置在所有技能目錄之外，bmad 的內容仍與上游完全相同，`.js` 的語意也與複製時代一致。之後新增的內建技能若用 ESM，要用 `.mjs` 或自帶 `package.json`。

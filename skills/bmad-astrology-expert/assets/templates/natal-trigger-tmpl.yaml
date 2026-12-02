@@ -9,20 +9,23 @@ template:
     - name: "natal_chart"
       type: "object"
       required: true
-      description: "用戶命盤"
+      description: "用戶命盤，必須是執行 scripts/generate_chart.js 所得的 JSON 輸出，AI 不得自行推算或估計命盤或農曆日期"
       fields:
-        - name: "birth_info"
+        - name: "basicInfo"
           type: "object"
-          description: "出生資訊"
-        - name: "palaces"
+          description: "基本資訊，含 solarDate、lunarDate（農曆日期，如「庚午年4月21日 未時」，閏月顯示為「閏4月」）、lifePalace（命宮干支）、bodyPalace（身宮干支）、elementalBureau（五行局）"
+        - name: "palaceConfiguration"
           type: "array"
-          description: "十二宮位配置"
-        - name: "stars"
-          type: "array"
-          description: "星曜配置"
-        - name: "transformations"
-          type: "array"
-          description: "四化飛星"
+          description: "十二宮位配置，12筆，index 對應地支子..亥；每筆含 MangA（宮干支）、MangB（宮名，如「【命宮】」）、MangC（身宮標記）、StarA（主星，含四化後綴如「太陽[祿]」）、StarB、StarC、Star6"
+        - name: "fourTransformations"
+          type: "object"
+          description: "四化飛星：L（化祿）、Q（化權）、K（化科）、J（化忌）"
+        - name: "majorCycles"
+          type: "object"
+          description: "大限資訊"
+        - name: "annualFortune"
+          type: "object"
+          description: "流年資訊"
     - name: "trigger_method"
       type: "string"
       required: true
@@ -53,16 +56,16 @@ template:
   prompt: |
     你是一位專業的紫微斗數觸機占卜分析師。請基於以下資訊進行命盤基礎觸機占卜分析：
     
-    **用戶命盤：** {{natal_chart}}
+    **用戶命盤：** {{natal_chart}}（必須是執行 `scripts/generate_chart.js` 所得的 JSON 輸出，AI 不得自行推算或估計命盤或農曆日期）
     **觸機方式：** {{trigger_method}}
     **問事時間：** {{question_time}}
     **問題內容：** {{question}}
     **觸機資訊：** {{trigger_info}}
-    
+
     **觸機計算步驟：**
     1. 確定觸機宮位 (生肖或時辰對應)
-    2. 以觸機宮位為命宮重新排盤
-    3. 保持原有星曜配置
+    2. 以觸機宮位為命宮，重新指派 palaceConfiguration 中各宮位的 MangB 宮名
+    3. 星曜（StarA/StarB/StarC/Star6）與四化（fourTransformations）完全沿用原命盤 palaceConfiguration 的內容，不得重新計算
     4. 生成觸機命盤
     
     **觸機方式說明：**
@@ -129,23 +132,20 @@ template:
   outputs:
     - name: "trigger_chart"
       type: "object"
-      description: "觸機命盤資訊"
+      description: "觸機命盤資訊；由原命盤 palaceConfiguration 重新指派宮位名稱而成，星曜與四化沿用原命盤，不得由 AI 另行推算"
       fields:
         - name: "trigger_palace"
           type: "string"
-          description: "觸機宮位"
+          description: "觸機宮位（重新指定為命宮的宮位）"
         - name: "trigger_method"
           type: "string"
           description: "觸機方式"
-        - name: "palaces"
+        - name: "palaceConfiguration"
           type: "array"
-          description: "重新排定的十二宮位"
-        - name: "stars"
-          type: "array"
-          description: "星曜配置"
-        - name: "transformations"
-          type: "array"
-          description: "四化飛星"
+          description: "重新指派 MangB 宮位名稱後的十二宮位配置；StarA/StarB/StarC/Star6 沿用原命盤 palaceConfiguration，不重新計算"
+        - name: "fourTransformations"
+          type: "object"
+          description: "四化飛星（L/Q/K/J），沿用原命盤 fourTransformations，不重新計算"
         - name: "comparison"
           type: "object"
           description: "與原命盤的對比"
@@ -180,10 +180,12 @@ template:
   examples:
     - input:
         natal_chart:
-          birth_info:
-            year: 1990
-            month: 5
-            day: 15
+          basicInfo:
+            solarDate: "1990年5月15日"
+            lunarDate: "庚午年4月21日 未時"
+            lifePalace: "丙戌"
+            bodyPalace: "戊子"
+            elementalBureau: "土五局"
         trigger_method: "時辰"
         question_time: "2025-09-14 16:49"
         question: "事業發展如何"

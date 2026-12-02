@@ -1,0 +1,406 @@
+# 宮位關係數據檔案
+# 定義紫微斗數中十二宮位之間的各種關係
+# 版本: 1.0.0
+# 創建日期: 2025-09-13
+
+data_metadata:
+  name: "宮位關係數據檔案"
+  version: "1.0.0"
+  description: "紫微斗數十二宮位之間的關係定義"
+  author: "BMAD Astrology Framework"
+  created_date: "2025-09-13"
+  last_updated: "2026-10-01"
+  total_palaces: 12
+  relation_types: ["三合", "對沖", "刑剋"]
+
+# 十二宮位定義
+# 注意：以下各宮位的 ruler（傳統所屬主星）僅供參考。紫微斗數不同流派對同一顆星
+# 所屬宮位看法不一，此欄位與 data/star-database.yaml 的 palace_ruler 並不完全一致
+# （例如兩檔案對同一顆星所屬宮位的記載可能不同），不代表其中一方有誤，也不作為
+# 判斷本次命盤的依據；宮位實際內容一律以 scripts/generate_chart.js 輸出的
+# chart_data.palaceConfiguration[] 為準。
+palaces:
+  life_palace:
+    id: "命宮"
+    position: 1
+    order: 1
+    description: "命宮，代表個人的性格、外貌、才能"
+    ruler: "紫微"
+    element: "土"
+    yin_yang: "陽"
+    characteristics:
+      - "個人性格"
+      - "外貌特徵"
+      - "才能天賦"
+      - "人生方向"
+
+  siblings_palace:
+    id: "兄弟宮"
+    position: 2
+    order: 2
+    description: "兄弟宮，代表兄弟姐妹、朋友、同事關係"
+    ruler: "天機"
+    element: "木"
+    yin_yang: "陰"
+    characteristics:
+      - "兄弟姐妹關係"
+      - "朋友關係"
+      - "同事關係"
+      - "人際關係"
+
+  spouse_palace:
+    id: "夫妻宮"
+    position: 3
+    order: 3
+    description: "夫妻宮，代表婚姻、感情、配偶關係"
+    ruler: "太陰"
+    element: "水"
+    yin_yang: "陰"
+    characteristics:
+      - "婚姻狀況"
+      - "感情生活"
+      - "配偶特徵"
+      - "夫妻關係"
+
+  children_palace:
+    id: "子女宮"
+    position: 4
+    order: 4
+    description: "子女宮，代表子女、學生、下屬關係"
+    ruler: "破軍"
+    element: "水"
+    yin_yang: "陰"
+    characteristics:
+      - "子女狀況"
+      - "學生關係"
+      - "下屬關係"
+      - "傳承關係"
+
+  wealth_palace:
+    id: "財帛宮"
+    position: 5
+    order: 5
+    description: "財帛宮，代表財富、理財、投資能力"
+    ruler: "武曲"
+    element: "金"
+    yin_yang: "陰"
+    characteristics:
+      - "財富狀況"
+      - "理財能力"
+      - "投資運勢"
+      - "金錢觀念"
+
+  health_palace:
+    id: "疾厄宮"
+    position: 6
+    order: 6
+    description: "疾厄宮，代表健康、疾病、意外"
+    ruler: "天相"
+    element: "水"
+    yin_yang: "陽"
+    characteristics:
+      - "健康狀況"
+      - "疾病傾向"
+      - "意外風險"
+      - "身體特徵"
+
+  migration_palace:
+    id: "遷移宮"
+    position: 7
+    order: 7
+    description: "遷移宮，代表遷移、旅行、外地發展"
+    ruler: "天梁"
+    element: "土"
+    yin_yang: "陽"
+    characteristics:
+      - "遷移運勢"
+      - "旅行運勢"
+      - "外地發展"
+      - "環境適應"
+
+  friends_palace:
+    id: "奴僕宮"
+    position: 8
+    order: 8
+    description: "奴僕宮，代表朋友、下屬、服務關係"
+    ruler: "巨門"
+    element: "水"
+    yin_yang: "陰"
+    characteristics:
+      - "朋友關係"
+      - "下屬關係"
+      - "服務關係"
+      - "人際網絡"
+
+  career_palace:
+    id: "官祿宮"
+    position: 9
+    order: 9
+    description: "官祿宮，代表事業、工作、成就"
+    ruler: "廉貞"
+    element: "火"
+    yin_yang: "陰"
+    characteristics:
+      - "事業運勢"
+      - "工作狀況"
+      - "成就表現"
+      - "職業發展"
+
+  property_palace:
+    id: "田宅宮"
+    position: 10
+    order: 10
+    description: "田宅宮，代表不動產、家庭、居住環境"
+    ruler: "天府"
+    element: "土"
+    yin_yang: "陽"
+    characteristics:
+      - "不動產運勢"
+      - "家庭狀況"
+      - "居住環境"
+      - "財產管理"
+
+  fortune_palace:
+    id: "福德宮"
+    position: 11
+    order: 11
+    description: "福德宮，代表福氣、享受、精神生活"
+    ruler: "天同"
+    element: "水"
+    yin_yang: "陽"
+    characteristics:
+      - "福氣運勢"
+      - "享受能力"
+      - "精神生活"
+      - "內心世界"
+
+  parents_palace:
+    id: "父母宮"
+    position: 12
+    order: 12
+    description: "父母宮，代表父母、長輩、上司關係"
+    ruler: "七殺"
+    element: "金"
+    yin_yang: "陰"
+    characteristics:
+      - "父母關係"
+      - "長輩關係"
+      - "上司關係"
+      - "師長關係"
+
+# 三合關係
+triangular_relations:
+  career_triangle:
+    name: "事業三合"
+    palaces: ["命宮", "官祿宮", "財帛宮"]
+    description: "命宮、官祿宮、財帛宮形成三合，主事業發展"
+    characteristics:
+      - "事業運勢"
+      - "財富累積"
+      - "個人成就"
+      - "社會地位"
+    influence: "強"
+    significance: "高"
+
+  health_triangle:
+    name: "健康三合"
+    palaces: ["兄弟宮", "疾厄宮", "田宅宮"]
+    description: "兄弟宮、疾厄宮、田宅宮形成三合，主健康狀況"
+    characteristics:
+      - "健康運勢"
+      - "家庭和諧"
+      - "人際關係"
+      - "生活品質"
+    influence: "中"
+    significance: "中"
+
+  spouse_triangle:
+    name: "夫妻宮三方"
+    palaces: ["夫妻宮", "遷移宮", "福德宮"]
+    description: "夫妻宮、遷移宮、福德宮互為三方"
+
+  children_triangle:
+    name: "子女宮三方"
+    palaces: ["子女宮", "奴僕宮", "父母宮"]
+    description: "子女宮、奴僕宮、父母宮互為三方"
+
+# 對沖關係
+opposition_relations:
+  life_migration:
+    palace1: "命宮"
+    palace2: "遷移宮"
+    description: "命宮與遷移宮對沖，主內外平衡"
+    characteristics:
+      - "內外平衡"
+      - "環境適應"
+      - "性格表現"
+      - "發展方向"
+    influence: "強"
+    significance: "高"
+
+  siblings_friends:
+    palace1: "兄弟宮"
+    palace2: "奴僕宮"
+    description: "兄弟宮與奴僕宮對沖，主人際關係"
+    characteristics:
+      - "人際關係"
+      - "朋友運勢"
+      - "社交能力"
+      - "合作關係"
+    influence: "中"
+    significance: "中"
+
+  spouse_career:
+    palace1: "夫妻宮"
+    palace2: "官祿宮"
+    description: "夫妻宮與官祿宮對沖，主感情與事業平衡"
+    characteristics:
+      - "感情事業平衡"
+      - "婚姻狀況"
+      - "工作表現"
+      - "生活重心"
+    influence: "強"
+    significance: "高"
+
+  children_property:
+    palace1: "子女宮"
+    palace2: "田宅宮"
+    description: "子女宮與田宅宮對沖，主傳承與財產"
+    characteristics:
+      - "傳承關係"
+      - "財產管理"
+      - "家庭責任"
+      - "未來規劃"
+    influence: "中"
+    significance: "中"
+
+  wealth_fortune:
+    palace1: "財帛宮"
+    palace2: "福德宮"
+    description: "財帛宮與福德宮對沖，主物質與精神平衡"
+    characteristics:
+      - "物質精神平衡"
+      - "財富觀念"
+      - "享受能力"
+      - "價值觀"
+    influence: "強"
+    significance: "高"
+
+  health_parents:
+    palace1: "疾厄宮"
+    palace2: "父母宮"
+    description: "疾厄宮與父母宮對沖，主健康與長輩關係"
+    characteristics:
+      - "健康狀況"
+      - "長輩關係"
+      - "遺傳因素"
+      - "照顧責任"
+    influence: "中"
+    significance: "中"
+
+# 刑剋關係
+conflict_relations:
+  three_penalties:
+    name: "三刑"
+    type: "刑"
+    description: "三刑關係，主刑傷、阻礙、競爭"
+    combinations:
+      - palaces: ["寅", "巳", "申"]
+        description: "寅巳申三刑，主變動、競爭"
+        influence: "強"
+        significance: "高"
+      - palaces: ["丑", "戌", "未"]
+        description: "丑戌未三刑，主阻礙、糾纏"
+        influence: "中"
+        significance: "中"
+      - palaces: ["子", "卯"]
+        description: "子卯刑，主衝突、對立"
+        influence: "強"
+        significance: "高"
+      - palaces: ["辰", "午", "酉", "亥"]
+        description: "辰午酉亥自刑，主自我衝突"
+        influence: "中"
+        significance: "中"
+
+  six_harms:
+    name: "六害"
+    type: "害"
+    description: "六害關係，主傷害、損失、阻礙"
+    combinations:
+      - palaces: ["子", "未"]
+        description: "子未害，主感情傷害"
+        influence: "中"
+        significance: "中"
+      - palaces: ["丑", "午"]
+        description: "丑午害，主事業阻礙"
+        influence: "中"
+        significance: "中"
+      - palaces: ["寅", "巳"]
+        description: "寅巳害，主變動傷害"
+        influence: "強"
+        significance: "高"
+      - palaces: ["卯", "辰"]
+        description: "卯辰害，主家庭衝突"
+        influence: "中"
+        significance: "中"
+      - palaces: ["申", "亥"]
+        description: "申亥害，主健康問題"
+        influence: "中"
+        significance: "中"
+      - palaces: ["酉", "戌"]
+        description: "酉戌害，主財富損失"
+        influence: "中"
+        significance: "中"
+
+  self_penalties:
+    name: "自刑"
+    type: "自刑"
+    description: "自刑關係，主自我衝突、內在矛盾"
+    combinations:
+      - palaces: ["辰", "辰"]
+        description: "辰辰自刑，主自我衝突"
+        influence: "中"
+        significance: "中"
+      - palaces: ["午", "午"]
+        description: "午午自刑，主內在矛盾"
+        influence: "中"
+        significance: "中"
+      - palaces: ["酉", "酉"]
+        description: "酉酉自刑，主自我傷害"
+        influence: "中"
+        significance: "中"
+      - palaces: ["亥", "亥"]
+        description: "亥亥自刑，主內在衝突"
+        influence: "中"
+        significance: "中"
+
+# 宮位強弱評估標準
+# 注意：宮位強弱一律以定性描述（強／中／弱）並列出依據的宮位與星曜欄位，
+# 不得換算為數值分數或使用加權公式計算。
+strength_assessment:
+  factors:
+    main_star_strength:
+      description: "主星廟旺陷狀態（主盤 JSON 不含廟旺陷；一律讀取 chart_data.extended.starBrightness，且僅在 extended._consistencyCheck.match === true 時可採用。extended 不可用時，若判斷依賴廟旺陷，須標註「無法由命盤資料驗證」）"
+      levels: ["廟", "旺", "利", "得地", "不得地", "陷"]
+      json_values_note: "以上為傳統等級順序（各流派對得地／利的排序不盡相同）；extended.starBrightness[].brightness 實際使用的值為：廟、旺、得、利、平、不、陷（得=得地、不=不得地）"
+
+    auxiliary_stars:
+      description: "輔星配置情況（依 chart_data.palaceConfiguration[].Star6 判斷吉星／煞星多寡）"
+      levels: ["吉星多", "吉星較多", "吉煞均衡", "煞星較多", "煞星多"]
+
+    four_transformations:
+      description: "四化星影響（依 chart_data.fourTransformations 與 StarA/StarB/StarC 上的四化標記）"
+      levels: ["化祿／化權／化科（吉）", "化忌（凶）"]
+
+    palace_relations:
+      description: "宮位關係影響"
+      levels: ["三合支援（較強）", "對沖（中性，視配置而定）", "刑剋（不利）"]
+
+  strength_levels: ["很強", "強", "中等", "弱", "很弱"]
+
+# 版本歷史
+version_history:
+  - version: "1.0.0"
+    date: "2025-09-13"
+    changes: "初始版本，包含完整的宮位關係定義"
+    author: "BMAD Astrology Framework"

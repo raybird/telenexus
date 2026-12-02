@@ -15,22 +15,21 @@ template_metadata:
   output_format: "JSON"
 
 # 模板變數定義
+# 注意：以下變數必須直接取自 scripts/generate_chart.js 的 JSON 輸出，
+# AI 不得自行計算或臆測宮位、星曜、天干地支等命盤數據。
 variables:
-  natal_chart:
+  chart_data:
     type: "object"
-    description: "命盤數據，包含星曜位置和宮位資訊"
+    description: "generate_chart.js 輸出的完整命盤 JSON"
     required: true
-    
+    fields_used:
+      - "basicInfo.{lifePalace, bodyPalace, elementalBureau}：命宮／身宮／五行局"
+      - "palaceConfiguration[]（12 筆，index 為地支子..亥）：MangA 宮干支、MangB 宮名、MangC 身宮標記、StarA/StarB/StarC 主星（含四化標記如「太陽[祿]」）、Star6 輔星"
+      - "fourTransformations.{L,Q,K,J}：生年祿權科忌星名"
+
   palace_positions:
     type: "array"
-    description: "十二宮位的位置配置"
-    items:
-      type: "object"
-      properties:
-        id: "宮位名稱"
-        position: "宮位序號"
-        heavenly_stem: "天干"
-        earthly_branch: "地支"
+    description: "十二宮位的位置配置，直接取自 chart_data.palaceConfiguration[]（欄位：MangA 宮干支、MangB 宮名、MangC 身宮標記）"
     required: true
 
 # 核心提示詞模板
@@ -41,8 +40,8 @@ prompt_template: |
   請根據提供的命盤數據，分析十二宮位之間的各種關係。
   
   ## 輸入資訊
-  - 命盤數據：{{natal_chart}}
-  - 宮位位置：{{palace_positions}}
+  - 命盤數據：{{chart_data}}（generate_chart.js 輸出的 JSON，僅可引用其欄位進行解讀，不得自行計算或臆測）
+  - 宮位位置：{{palace_positions}}（取自 chart_data.palaceConfiguration[]）
   
   ## 分析要求
   
@@ -50,8 +49,8 @@ prompt_template: |
   分析以下三合組合：
   - 命宮、官祿宮、財帛宮（事業三合）
   - 兄弟宮、疾厄宮、田宅宮（健康三合）
-  - 夫妻宮、子女宮、父母宮（家庭三合）
-  - 福德宮、遷移宮、奴僕宮（人際三合）
+  - 夫妻宮、遷移宮、福德宮（夫妻宮三方）
+  - 子女宮、奴僕宮、父母宮（子女宮三方）
   
   ### 2. 對沖關係分析
   分析以下對沖組合：
@@ -62,14 +61,8 @@ prompt_template: |
   - 財帛宮 ↔ 福德宮
   - 疾厄宮 ↔ 父母宮
   
-  ### 3. 六合關係分析
-  分析以下六合組合：
-  - 命宮 ↔ 疾厄宮
-  - 兄弟宮 ↔ 夫妻宮
-  - 子女宮 ↔ 財帛宮
-  - 田宅宮 ↔ 福德宮
-  - 官祿宮 ↔ 遷移宮
-  - 奴僕宮 ↔ 父母宮
+  ### 3. 未登錄的關係
+  六合未登錄於專案資產，無法由專案資產判定；使用者問及時依 SKILL.md 標示為未登錄的一般說法，不列入本分析。
   
   ### 4. 刑剋關係分析
   分析以下刑剋組合：
@@ -78,10 +71,10 @@ prompt_template: |
   - 自刑：辰辰、午午、酉酉、亥亥
   
   ### 5. 宮位強弱評估
-  根據以下因素評估各宮位強弱：
-  - 主星廟旺陷狀態
-  - 輔星配置情況
-  - 四化星影響
+  以定性描述強弱（強／中／弱）並列出依據的宮位與星曜欄位，根據以下因素評估各宮位強弱：
+  - 主星廟旺陷狀態（注意：主盤 JSON 不含廟旺陷；一律讀取 chart_data.extended.starBrightness（{star, branch, brightness}，涵蓋十四主星＋文昌、文曲、擎羊、陀羅、火星、鈴星），且僅在 extended._consistencyCheck.match === true 時可採用；extended 不可用時（--no-extended、有 error，或一致性檢查為 false），若判斷條件依賴廟旺陷，須註明「無法由命盤資料驗證」，不得宣稱成立）
+  - 輔星配置情況（依 palaceConfiguration[].Star6）
+  - 四化星影響（依 fourTransformations 與 StarA/StarB/StarC 上附加的四化標記）
   - 宮位關係影響
   
   ## 輸出格式要求
@@ -111,16 +104,6 @@ prompt_template: |
         "relationship": "對沖關係",
         "strength": "對沖強度",
         "characteristics": "對沖特徵",
-        "influence": "影響說明"
-      }
-    ],
-    "harmony_relations": [
-      {
-        "palace1": "宮位1",
-        "palace2": "宮位2",
-        "relationship": "六合關係",
-        "strength": "和諧程度",
-        "characteristics": "和諧特徵",
         "influence": "影響說明"
       }
     ],
@@ -173,21 +156,17 @@ prompt_template: |
   - 強度評估：根據星曜強弱和四化影響判斷
   - 特徵分析：對沖可能帶來衝突或互補
   
-  ### 3. 六合關係判斷
-  - 六合宮位之間相互和諧，形成良性互動
-  - 強度評估：根據星曜配置和宮位強弱判斷
-  - 特徵分析：六合帶來協調和支援
-  
-  ### 4. 刑剋關係判斷
+  ### 3. 刑剋關係判斷
   - 刑剋關係帶來挑戰和考驗
   - 嚴重程度：輕、中、重三個等級
   - 特徵分析：刑剋可能帶來阻礙或成長機會
   
-  ### 5. 宮位強弱評估標準
-  - 主星廟旺陷：廟 > 旺 > 利 > 得地 > 不得地 > 陷
+  ### 4. 宮位強弱評估標準
+  - 主星廟旺陷：廟 > 旺 > 利 > 得地 > 不得地 > 陷（傳統參考順序，各流派對得地／利的排序不盡相同；extended.starBrightness[].brightness 實際值為廟、旺、得、利、平、不、陷，得=得地、不=不得地。廟旺陷判斷取自 extended.starBrightness，見上方第5節說明；extended 不可用時無法由命盤資料驗證）
   - 輔星配置：吉星多為強，煞星多為弱
   - 四化影響：化祿、化權、化科為吉，化忌為凶
-  - 宮位關係：受三合、六合支援為強，受刑剋為弱
+  - 宮位關係：受三合支援為強，受刑剋為弱
+  - 以上僅作定性描述（強／中／弱），不得換算為數值分數
   
   ## 特殊格局識別
   
@@ -228,11 +207,11 @@ prompt_template: |
 validation_rules:
   input_validation:
     - rule: "命盤數據完整性檢查"
-      condition: "natal_chart 必須包含完整的命盤資訊"
-      error_message: "命盤數據不完整，請提供完整的命盤資訊"
-    
+      condition: "chart_data 必須是 generate_chart.js 輸出的完整 JSON"
+      error_message: "命盤數據不完整，請提供 generate_chart.js 輸出的完整 JSON"
+
     - rule: "宮位位置檢查"
-      condition: "palace_positions 必須包含所有 12 個宮位"
+      condition: "chart_data.palaceConfiguration[] 必須包含所有 12 個宮位"
       error_message: "宮位位置數據不完整，請提供所有 12 個宮位資訊"
     
     - rule: "數據格式檢查"
@@ -241,7 +220,7 @@ validation_rules:
 
   output_validation:
     - rule: "關係分析完整性檢查"
-      condition: "必須包含三合、對沖、六合、刑剋四種關係分析"
+      condition: "必須包含三合、對沖、刑剋三種關係分析"
       error_message: "宮位關係分析不完整"
     
     - rule: "宮位強弱評估檢查"
@@ -289,28 +268,26 @@ error_handling:
 test_cases:
   - name: "標準測試案例"
     input:
-      natal_chart:
-        palaces: 12
-        stars: 14
-        four_transformations: 4
-      palace_positions:
-        - {id: "命宮", position: 1, heavenly_stem: "甲", earthly_branch: "子"}
-        - {id: "兄弟宮", position: 2, heavenly_stem: "乙", earthly_branch: "丑"}
-        # ... 其他宮位
+      chart_data:
+        # 取自 generate_chart.js 實際輸出，此處僅示意欄位形狀
+        basicInfo: {lifePalace: "子", bodyPalace: "辰", elementalBureau: "水二局"}
+        palaceConfiguration:
+          - {MangA: "甲子", MangB: "【命宮】", MangC: "", StarA: ["紫微"], StarB: [], StarC: [], Star6: []}
+          - {MangA: "乙丑", MangB: "【兄弟宮】", MangC: "", StarA: [], StarB: [], StarC: [], Star6: []}
+        # ... 其他 10 筆宮位
     expected_output:
       analysis_info:
         total_palaces: 12
       triangular_relations_count: 4
       opposition_relations_count: 6
-      harmony_relations_count: 6
       palace_strength_count: 12
-  
+
   - name: "特殊格局測試案例"
     input:
-      natal_chart:
-        special_patterns: ["君臣慶會格", "紫府同宮格"]
-      palace_positions:
-        # 特殊格局的宮位配置
+      chart_data:
+        # 取自 generate_chart.js 實際輸出，palaceConfiguration[] 中含紫微、天府同宮之組合
+        palaceConfiguration:
+          - {MangA: "甲子", MangB: "【命宮】", MangC: "", StarA: ["紫微", "天府"], StarB: [], StarC: [], Star6: ["左輔", "右弼"]}
     expected_output:
       special_patterns:
         - pattern_name: "君臣慶會格"

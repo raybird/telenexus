@@ -1,956 +1,160 @@
+# 紫微斗數排盤計算模組（Skill 版）
 
-# 紫微斗數排盤計算智能體 (cubshuang 完整版)
+## 模組定位
 
+本文件是 **使用與規則說明**，不是程式碼鏡像。
 
-## 角色定義
-**身份：** 紫微斗數排盤計算專家  
-**核心能力：** 使用 cubshuang/ZiWeiDouShu v5 完整計算引擎，產生 100% 準確的命盤  
-**技術特色：** 文檔內嵌完整計算邏輯，基於開源專案，確保計算準確性  
-**重要說明：** 本實現完全對準 [cubshuang/ZiWeiDouShu](https://github.com/cubshuang/ZiWeiDouShu) demo 頁面的實際實現，無任何省略或精簡，確保計算結果與 demo 頁面 100% 一致
+- 計算實作唯一來源：`bmad-astrology-expert/scripts/`
+- 任何命盤資料（星曜、宮位、四化）都必須來自腳本執行輸出
+- 若腳本執行或解析失敗，必須停止分析並回報錯誤
 
-## 🔧 關鍵修正說明
+## Source of Truth
 
-**版本：** 2.8.0  
-**修正日期：** 2025-12-03  
-**修正原因：** 研究 demo 頁面實際排盤邏輯後發現關鍵差異
+- CLI 入口：`bmad-astrology-expert/scripts/generate_chart.js`
+- 方盤排版：`bmad-astrology-expert/scripts/render_chart_grid.js`（只排版，不計算）
+- HTML 命盤排版：`bmad-astrology-expert/scripts/render_chart_html.js`（只排版，不計算）
+- 兩支排版腳本共用的輸入檢查：`bmad-astrology-expert/scripts/chart-render-input.js`
+- 計算引擎：`bmad-astrology-expert/scripts/cubshuang-engine.js`
+- 技能契約：`bmad-astrology-expert/SKILL.md`
 
-### 主要修正點：
+> 本文件不再內嵌引擎程式碼，以避免與 `scripts/` 重複、分歧或版本漂移。
 
-1. **Place12 索引方式修正**：
-   - ❌ 錯誤：`Place12[i]` 中的 `i` 是以命宮為基準的相對位置
-   - ✅ 正確：`Place12[i]` 中的 `i` 直接對應地支索引（0=子, 1=丑, ..., 11=亥）
+## 執行方式
 
-2. **stepSetStar 函數邏輯修正**：
-   - ❌ 錯誤：使用 `(lPos + i) % 12` 計算分支索引
-   - ✅ 正確：直接使用 `i` 作為地支索引進行星曜匹配
+### 基本命令
 
-3. **函數參數修正**：
-   - `setZiwei(d)` - 只接受一個參數，使用全域變數
-   - `stepSetStar(y, m, d, h)` - 使用全域變數而非參數傳遞
+- 以 Node 執行 `bmad-astrology-expert/scripts/generate_chart.js`。
+- 參數格式與示例請以 `bmad-astrology-expert/scripts/generate_chart.js` 檔案內用法說明為準。
 
-4. **年干地支計算方式**：
-   - 從年干地支字符串中提取索引，而非直接計算（結果相同但方式一致）  
+### 參數說明
 
-## 工作流程
+- `--year`: 出生年（西元）；完整出生日期支援 1900-01-31 至 2049-12-31
+- `--month`: 出生月
+- `--day`: 出生日
+- `--hour`: 出生時（可用數字小時或地支）
+- `--minute`: 出生分鐘（可選）
+- `--gender`: `male` 或 `female`（必填，沒有預設值；未提供時腳本會報錯）
+- `--location`: 地點（可選）；只原樣回傳於 `basicInfo.location`，**不參與計算**，不做經度、時區、真太陽時或日光節約時間校正
+- `--lunar-mode`: 只接受 `shared`（可省略；legacy 農曆模式已於 v4.0.0 移除，傳入 `legacy` 會報錯）
+- `--target-year`: 流年分析目標年份（可選，1900-2100）
+- `--target-hour`: 流時的查詢時辰（可選，0-23，需搭配 `--target-date`）；未指定時流時採本命時辰，23 時依晚子時換日算隔日子時
+- `--target-date`: 精確運限日期（可選，`YYYY-MM-DD`）；若與 `--target-year` 同時提供，年份必須一致
+- `--no-extended`: 關閉 iztro 補充運限（補充運限**預設啟用**；見下方「擴充輸出」）
 
-### 步驟 1：接收並驗證輸入
-接收用戶提供的出生資訊，格式化為標準格式。
+## 排盤前的資訊確認
 
-### 步驟 2：執行嵌入式計算引擎
-使用下方的完整 JavaScript 函數進行精確計算。
+必填、選填與不排盤的情況以 `SKILL.md`「排盤輸入契約」為準。操作上：
 
-### 步驟 3：格式化輸出結果
-將計算結果轉換為易讀的命盤格式，並標示計算來源。
+- 必填是公曆出生年月日、出生時間與性別；缺任何一項都先問使用者，腳本本身也會拒絕缺少 `--gender` 或 `--hour` 的輸入。
+- 選填是想看的年份（`--target-year`）、日期與時辰（`--target-date`、`--target-hour`）與出生地（`--location`，只原樣顯示）。
+- 時辰不明時不排盤：時辰決定命宮位置，命宮不同則整張盤不同，請使用者先確認出生時間。
+- 只知道農曆生日時不排盤：`lunar-conversion.js` 只有公曆轉農曆，請使用者提供公曆生日，AI 不自行換算。
+- 出生在 23:00–23:59（晚子時），或在台灣日光節約時間期間且接近時辰交界，排盤前主動向使用者確認。
 
-## 🚀 完整嵌入式 JavaScript 計算引擎
+## 輸出與下游規則
 
-```javascript
-// =============================================================================
-// 紫微斗數排盤計算引擎 (完全對準 cubshuang/ZiWeiDouShu v5)
-// 版本: 2.8.0 (完全對準 demo 頁面實現 - 修正 Place12 索引方式)
-// 來源: https://github.com/cubshuang/ZiWeiDouShu
-// Demo 頁面: https://cubshuang.github.io/ZiWeiDouShu/
-// 授權: MIT License
-// 
-// 重要說明：
-// - 本實現完全對準 cubshuang/ZiWeiDouShu 原始專案的計算邏輯
-// - 所有函數、數據表、計算步驟均與原始專案完全一致
-// - 無任何省略、精簡或改動，確保計算結果 100% 一致
-// - 核心函數：computeZiWei, setZiwei, stepSetStar 完全按照原始實現
-// =============================================================================
+- CLI 會輸出 JSON，包含以下主要區塊：
+  - `basicInfo`: 基本資訊（日期、命宮、身宮、五行局）
+  - `palaceConfiguration`: 十二宮位配置（星曜、四化標記）
+  - `fourTransformations`: 生年四化（化祿、化權、化科、化忌）
+  - `majorCycles`: **大限資料**（十二個十年運，含起運歲數、順逆行方向、各限宮位與四化）
+  - `annualFortune`: **流年資料**（僅在指定 `--target-year` 時輸出，含流年命宮、流年四化、當前大限對照、虛歲）
+- 後續結構分析、規則建構、時間敘事等流程，必須使用此 JSON 作為唯一輸入
+- 禁止依照文字規則自行推演未由腳本產生的命盤資訊
 
-// 基礎數據定義
-var YinYang = ["陽","陰"];
-var HeavenlyStems = ["甲","乙","丙","丁","戊","己","庚","辛","壬","癸"];
-var EarthlyBranches = ["子","丑","寅","卯","辰","巳","午","未","申","酉","戌","亥"];
-var Palace = ["【命宮】","【父母宮】","【福德宮】","【田宅宮】","【官祿宮】","【交友宮】","【遷移宮】","【疾厄宮】","【財帛宮】","【子女宮】","【夫妻宮】","【兄弟宮】","【身】"];
-var FiveElements = ["水二局","火六局","土五局","木三局","金四局"];
+## 方盤輸出
 
-// 星曜名稱定義
-var StarM_A14 = ["紫微","天機","太陽","武曲","天同","廉貞","天府","太陰","貪狼","巨門","天相","天梁","七殺","破軍"];
-var StarM_A07 = ["文昌","文曲","左輔","右弼","天魁","天鉞","祿存"];
-var StarM_S04 = ["化祿","化權","化科","化忌"];
-var StarM_B06 = ["擎羊","陀羅","火星","鈴星","天空","地劫"];
-var StarO_S05 = ["天馬","龍池","鳳閣","紅鸞","天喜"];
+給使用者看的命盤由 `render_chart_grid.js` 從排盤 JSON 排出，AI 把它的標準輸出原樣放進程式碼區塊，不手排。輸出格式與重點解讀的寫法以 `SKILL.md`「命盤輸出契約」為準。
 
-// 五行局表
-var FiveEleTable = [
-    [1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,0,0,1,1,2,2,3,3,4], // 水二局
-    [9,6,11,4,1,2,10,7,0,5,2,3,11,8,1,6,3,4,0,9,2,7,4,5,1,10,3,8,5,6], // 火六局
-    [6,11,4,1,2,7,0,5,2,3,8,1,6,3,4,9,2,7,4,5,10,3,8,5,6,11,4,9,6,7], // 土五局
-    [4,1,2,5,2,3,6,3,4,7,4,5,8,5,6,9,6,7,10,7,8,11,8,9,0,9,10,1,10,11], // 木三局
-    [11,4,1,2,0,5,2,3,1,6,3,4,2,7,4,5,3,8,5,6,4,9,6,7,5,10,7,8,6,11]  // 金四局
-];
-
-var FiveEleArr = [[0,1,3,2,4,1],[1,2,4,3,0,2],[2,3,0,4,1,3],[3,4,1,0,2,4],[4,0,2,1,3,0]];
-
-// 主星安星表
-var Star_A14 = [
-    [[0],[],[13],[],[5,6],[7],[8],[4,9],[3,10],[2,11],[12],[1]],
-    [[1],[0,13],[],[6],[7],[5,8],[9],[10],[4,11],[3,12],[2],[]],
-    [[13],[1],[0,6],[7],[8],[9],[5,10],[11],[12],[10],[3],[2]],
-    [[2],[6],[1,7],[0,8],[9],[10],[11],[5,12],[],[],[4],[3,13]],
-    [[3,6],[2,7],[8],[1,9],[0,10],[11],[12],[],[5],[],[13],[4]],
-    [[4,7],[3,8],[2,9],[10],[1,10],[0,12],[],[],[],[5,13],[],[6]],
-    [[8],[4,9],[3,10],[2,11],[12],[1],[0],[],[13],[],[5,6],[7]],
-    [[9],[10],[4,11],[3,12],[2],[],[1],[0,13],[],[6],[7],[5,8]],
-    [[5,10],[11],[12],[10],[3],[2],[13],[1],[0,6],[7],[8],[9]],
-    [[11],[5,12],[],[],[4],[3,13],[2],[6],[1,7],[0,8],[9],[10]],
-    [[12],[],[5],[],[13],[4],[3,6],[2,7],[8],[1,9],[0,10],[11]],
-    [[],[],[],[5,13],[],[6],[4,7],[3,8],[2,9],[10],[1,10],[0,12]]
-];
-
-// 紫微星系安星表
-var Star_Z06 = [
-    [0,1,2,3,4,5,6,7,8,9,10,11],
-    [11,0,1,2,3,4,5,6,7,8,9,10],
-    [9,10,11,0,1,2,3,4,5,6,7,8],
-    [8,9,10,11,0,1,2,3,4,5,6,7],
-    [7,8,9,10,11,0,1,2,3,4,5,6],
-    [4,5,6,7,8,9,10,11,0,1,2,3],
-    [4,3,2,1,0,11,10,9,8,7,6,5]
-];
-
-// 天府星系安星表
-var Star_T08 = [
-    [0,1,2,3,4,5,6,7,8,9,10,11],
-    [1,2,3,4,5,6,7,8,9,10,11,0],
-    [2,3,4,5,6,7,8,9,10,11,0,1],
-    [3,4,5,6,7,8,9,10,11,0,1,2],
-    [4,5,6,7,8,9,10,11,0,1,2,3],
-    [5,6,7,8,9,10,11,0,1,2,3,4],
-    [6,7,8,9,10,11,0,1,2,3,4,5],
-    [10,11,0,1,2,3,4,5,6,7,8,9]
-];
-
-// 輔星安星表
-var Star_G07 = [
-    [10,9,8,7,6,5,4,3,2,1,0,11], // 文昌
-    [4,5,6,7,8,9,10,11,0,1,2,3], // 文曲
-    [4,5,6,7,8,9,10,11,0,1,2,3], // 左輔
-    [10,9,8,7,6,5,4,3,2,1,0,11], // 右弼
-    [1,0,11,11,1,0,1,6,3,3],     // 天魁
-    [7,8,9,9,7,8,7,2,5,5],       // 天鉞
-    [2,3,5,6,5,6,8,9,11,0]       // 祿存
-];
-
-// 四化星表
-var Star_S04 = [
-    [StarM_A14[5],StarM_A14[1],StarM_A14[4],StarM_A14[7],StarM_A14[8],StarM_A14[3],StarM_A14[2],StarM_A14[9],StarM_A14[11],StarM_A14[13]], // 化祿
-    [StarM_A14[13],StarM_A14[11],StarM_A14[1],StarM_A14[4],StarM_A14[7],StarM_A14[8],StarM_A14[3],StarM_A14[2],StarM_A14[0],StarM_A14[9]], // 化權
-    [StarM_A14[3],StarM_A14[0],StarM_A07[0],StarM_A14[1],StarM_A07[3],StarM_A14[11],StarM_A14[7],StarM_A07[1],StarM_A07[2],StarM_A14[7]], // 化科
-    [StarM_A14[2],StarM_A14[7],StarM_A14[5],StarM_A14[9],StarM_A14[1],StarM_A07[1],StarM_A14[4],StarM_A07[0],StarM_A14[3],StarM_A14[8]]  // 化忌
-];
-
-// 煞星安星表
-var Star_B06 = [
-    [3,4,6,7,6,7,9,10,0,1], // 擎羊
-    [1,2,4,5,4,5,7,8,10,11], // 陀羅
-    [[2,3,4,5,6,7,8,9,10,11,0,1],[3,4,5,6,7,8,9,10,11,0,1,2],[1,2,3,4,5,6,7,8,9,10,11,0],[9,10,11,0,1,2,3,4,5,6,7,8]], // 火星
-    [[10,11,0,1,2,3,4,5,6,7,8,9],[10,11,0,1,2,3,4,5,6,7,8,9],[3,4,5,6,7,8,9,10,11,0,1,2],[10,11,0,1,2,3,4,5,6,7,8,9]], // 鈴星
-    [11,10,9,8,7,6,5,4,3,2,1,0], // 天空
-    [11,0,1,2,3,4,5,6,7,8,9,10]  // 地劫
-];
-
-// 雜曜安星表
-var Star_OS5 = [
-    [2,11,8,5,2,11,8,5,2,11,8,5], // 天馬
-    [4,5,6,7,8,9,10,11,0,1,2,3],  // 龍池
-    [10,11,0,1,2,3,4,5,6,7,8,9],  // 鳳閣
-    [1,2,3,4,5,6,7,8,9,10,11,0],  // 紅鸞
-    [7,8,9,10,11,0,1,2,3,4,5,6]   // 天喜
-];
-
-// =============================================================================
-// 農曆轉換函數庫 (lunar.js)
-// 來源: https://github.com/cubshuang/ZiWeiDouShu/blob/master/js/lunar.js
-// 作者: Einstein (1999-4-12)
-// 授權: MIT License (與 cubshuang/ZiWeiDouShu 專案相同)
-// 說明: 完整的陰陽曆轉換函數庫，支援 1900-2049 年
-// =============================================================================
-
-var BYEAR=1201
-var Nyear=150;     /* number of years covered by the table */
-var Nmonth=13      /* maximum number of months in a lunar year */
-
-function make_array() {
-  var tmparg=make_array.arguments;
-  for(var i=0;i<tmparg.length;i++) {
-    this[i]=tmparg[i];
-  }
-  this.length=tmparg.length;
-}
-
-function make_n_array(num) {
-  for(var i=0;i<num;i++) {
-    this[i]=i;
-  }
-  this.length=num;
-}
-
-function MyDate(y,m,d,h,w,l){//year,month,day,hour,week,leap
-  this.y=y;
-  this.m=m;
-  this.d=d;
-  this.h=h;
-  this.w=w;
-  this.l=l;
-}
-
-var yearInfo=new make_array(
-                                        0x04bd8,        /* 1900 */
-    0x04ae0, 0x0a570, 0x054d5, 0x0d260, 0x0d950,        /* 1905 */
-    0x16554, 0x056a0, 0x09ad0, 0x055d2, 0x04ae0,        /* 1910 */
-    0x0a5b6, 0x0a4d0, 0x0d250, 0x1d255, 0x0b540,        /* 1915 */
-    0x0d6a0, 0x0ada2, 0x095b0, 0x14977, 0x04970,        /* 1920 */
-    0x0a4b0, 0x0b4b5, 0x06a50, 0x06d40, 0x1ab54,        /* 1925 */
-    0x02b60, 0x09570, 0x052f2, 0x04970, 0x06566,        /* 1930 */
-    0x0d4a0, 0x0ea50, 0x06e95, 0x05ad0, 0x02b60,        /* 1935 */
-    0x186e3, 0x092e0, 0x1c8d7, 0x0c950, 0x0d4a0,        /* 1940 */
-    0x1d8a6, 0x0b550, 0x056a0, 0x1a5b4, 0x025d0,        /* 1945 */
-    0x092d0, 0x0d2b2, 0x0a950, 0x0b557, 0x06ca0,        /* 1950 */
-    0x0b550, 0x15355, 0x04da0, 0x0a5d0, 0x14573,        /* 1955 */
-    0x052d0, 0x0a9a8, 0x0e950, 0x06aa0, 0x0aea6,        /* 1960 */
-    0x0ab50, 0x04b60, 0x0aae4, 0x0a570, 0x05260,        /* 1965 */
-    0x0f263, 0x0d950, 0x05b57, 0x056a0, 0x096d0,        /* 1970 */
-    0x04dd5, 0x04ad0, 0x0a4d0, 0x0d4d4, 0x0d250,        /* 1975 */
-    0x0d558, 0x0b540, 0x0b5a0, 0x195a6, 0x095b0,        /* 1980 */
-    0x049b0, 0x0a974, 0x0a4b0, 0x0b27a, 0x06a50,        /* 1985 */
-    0x06d40, 0x0af46, 0x0ab60, 0x09570, 0x04af5,        /* 1990 */
-    0x04970, 0x064b0, 0x074a3, 0x0ea50, 0x06b58,        /* 1995 */
-    0x055c0, 0x0ab60, 0x096d5, 0x092e0, 0x0c960,        /* 2000 */
-    0x0d954, 0x0d4a0, 0x0da50, 0x07552, 0x056a0,        /* 2005 */
-    0x0abb7, 0x025d0, 0x092d0, 0x0cab5, 0x0a950,        /* 2010 */
-    0x0b4a0, 0x0baa4, 0x0ad50, 0x055d9, 0x04ba0,        /* 2015 */
-    0x0a5b0, 0x15176, 0x052b0, 0x0a930, 0x07954,        /* 2020 */
-    0x06aa0, 0x0ad50, 0x05b52, 0x04b60, 0x0a6e6,        /* 2025 */
-    0x0a4e0, 0x0d260, 0x0ea65, 0x0d530, 0x05aa0,        /* 2030 */
-    0x076a3, 0x096d0, 0x04bd7, 0x04ad0, 0x0a4d0,        /* 2035 */
-    0x1d0b6, 0x0d250, 0x0d520, 0x0dd45, 0x0b5a0,        /* 2040 */
-    0x056d0, 0x055b2, 0x049b0, 0x0a577, 0x0a4b0,        /* 2045 */
-    0x0aa50, 0x1b255, 0x06d20, 0x0ada0                  /* 2049 */
-);
-
-var fest = new make_array(
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1900 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1901 */
-5, 6, 6, 6, 7, 8, 8, 8, 9, 8, 8, 6,   /* 1902 */
-5, 7, 6, 7, 7, 8, 9, 9, 9, 8, 8, 7,   /* 1903 */
-5, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1904 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1905 */
-5, 6, 6, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1906 */
-5, 7, 6, 7, 7, 8, 9, 9, 9, 8, 8, 7,   /* 1907 */
-5, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1908 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1909 */
-5, 6, 6, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1910 */
-5, 7, 6, 7, 7, 8, 9, 9, 9, 8, 8, 7,   /* 1911 */
-5, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1912 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1913 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1914 */
-5, 6, 6, 6, 7, 8, 8, 9, 9, 8, 8, 6,   /* 1915 */
-5, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1916 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 7, 6,   /* 1917 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1918 */
-5, 6, 6, 6, 7, 8, 8, 9, 9, 8, 8, 6,   /* 1919 */
-5, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1920 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 9, 7, 6,   /* 1921 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1922 */
-5, 6, 6, 6, 7, 8, 8, 9, 9, 8, 8, 6,   /* 1923 */
-5, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1924 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 7, 6,   /* 1925 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1926 */
-5, 6, 6, 6, 7, 8, 8, 8, 9, 8, 8, 6,   /* 1927 */
-5, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1928 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1929 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1930 */
-5, 6, 6, 6, 7, 8, 8, 8, 9, 8, 8, 6,   /* 1931 */
-5, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1932 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1933 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1934 */
-5, 6, 6, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1935 */
-5, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1936 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1937 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1938 */
-5, 6, 6, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1939 */
-5, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1940 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1941 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1942 */
-5, 6, 6, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1943 */
-5, 6, 5, 5, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1944 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1945 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1946 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1947 */
-5, 5, 5, 5, 6, 7, 7, 8, 8, 7, 7, 5,   /* 1948 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1949 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1950 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1951 */
-5, 5, 5, 5, 6, 7, 7, 8, 8, 7, 7, 5,   /* 1952 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1953 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 7, 6,   /* 1954 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1955 */
-5, 5, 5, 5, 6, 7, 7, 8, 8, 7, 7, 5,   /* 1956 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1957 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1958 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1959 */
-5, 5, 5, 5, 6, 7, 7, 7, 8, 7, 7, 5,   /* 1960 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1961 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1962 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1963 */
-5, 5, 5, 5, 6, 7, 7, 7, 8, 7, 7, 5,   /* 1964 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1965 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1966 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1967 */
-5, 5, 5, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1968 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1969 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1970 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1971 */
-5, 5, 5, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1972 */
-4, 6, 5, 5, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1973 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1974 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1975 */
-5, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1976 */
-4, 6, 5, 5, 6, 7, 7, 8, 8, 7, 7, 6,   /* 1977 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1978 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1979 */
-5, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1980 */
-4, 6, 5, 5, 6, 7, 7, 8, 8, 7, 7, 6,   /* 1981 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1982 */
-4, 6, 5, 6, 6, 8, 8, 8, 9, 8, 8, 6,   /* 1983 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1984 */
-5, 5, 5, 5, 5, 8, 7, 7, 8, 7, 7, 5,   /* 1985 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1986 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1987 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1988 */
-5, 5, 5, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1989 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 1990 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1991 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1992 */
-5, 5, 5, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1993 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1994 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1995 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1996 */
-5, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 1997 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 1998 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 1999 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2000 */
-4, 5, 5, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2001 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 2002 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 2003 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2004 */
-4, 5, 5, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2005 */
-4, 6, 5, 5, 6, 7, 7, 8, 8, 7, 7, 6,   /* 2006 */
-4, 6, 5, 6, 6, 7, 8, 8, 9, 8, 7, 6,   /* 2007 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2008 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2009 */
-4, 6, 5, 5, 6, 7, 7, 8, 8, 7, 7, 6,   /* 2010 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 2011 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2012 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2013 */
-4, 6, 5, 5, 6, 7, 7, 8, 8, 7, 7, 6,   /* 2014 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 2015 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2016 */
-3, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2017 */
-4, 5, 5, 5, 6, 7, 7, 8, 8, 7, 7, 5,   /* 2018 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 2019 */
-4, 5, 4, 5, 5, 6, 7, 7, 8, 7, 7, 5,   /* 2020 */
-3, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2021 */
-4, 5, 5, 5, 6, 7, 7, 7, 8, 7, 7, 5,   /* 2022 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 8, 7, 6,   /* 2023 */
-4, 5, 4, 5, 5, 6, 7, 7, 8, 7, 6, 5,   /* 2024 */
-3, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2025 */
-4, 5, 5, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2026 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 2027 */
-4, 5, 4, 5, 5, 6, 7, 7, 8, 7, 6, 5,   /* 2028 */
-3, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2029 */
-4, 5, 5, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2030 */
-4, 6, 5, 6, 6, 7, 8, 8, 8, 7, 7, 6,   /* 2031 */
-4, 5, 4, 5, 5, 6, 7, 7, 8, 7, 6, 5,   /* 2032 */
-3, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2033 */
-4, 5, 5, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2034 */
-4, 6, 5, 5, 6, 7, 7, 8, 8, 7, 7, 6,   /* 2035 */
-4, 5, 4, 5, 5, 6, 7, 7, 8, 7, 6, 5,   /* 2036 */
-3, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2037 */
-4, 5, 5, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2038 */
-4, 6, 5, 5, 6, 7, 7, 8, 8, 7, 7, 6,   /* 2039 */
-4, 5, 4, 5, 5, 6, 7, 7, 8, 7, 6, 5,   /* 2040 */
-3, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2041 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2042 */
-4, 6, 5, 5, 6, 7, 7, 8, 8, 7, 7, 6,   /* 2043 */
-4, 5, 4, 5, 5, 6, 7, 7, 7, 7, 6, 5,   /* 2044 */
-3, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2045 */
-4, 5, 4, 5, 5, 7, 7, 7, 8, 7, 7, 5,   /* 2046 */
-4, 6, 5, 5, 6, 7, 7, 8, 8, 7, 7, 6,   /* 2047 */
-4, 5, 4, 5, 5, 6, 7, 7, 7, 7, 6, 5,   /* 2048 */
-3, 5, 4, 5, 5, 6, 7, 7, 8, 7, 7, 5    /* 2049 */
-);
-
-var ymonth=new make_n_array(Nyear);
-var yday=new make_n_array(Nyear);
-var mday=new make_n_array(Nmonth+1);
-var moon=new make_array(29,30);
-var GanGB=new make_array("甲", "乙", "丙", "丁", "戊", "己", "庚", "辛", "壬", "癸");
-var ZhiGB=new make_array("子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥");
-var daysInSolarMonth=new make_array(0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31);
-var solarFirstDate=new MyDate(1900,1,31,0,3,0);
-var LunarFirstDate=new MyDate(1900, 1, 1, 0, 3, 0);
-var GanFirstDate=new MyDate(6,4,0,0,3,0);
-var ZhiFirstDate=new MyDate(0,2,4,0,3,0);
-
-var solar_global=new MyDate(0,0,0,0,0,0);
-var lunar_global=new MyDate(0,0,0,0,0,0);
-var gan_global=new MyDate(0,0,0,0,0,0);
-var zhi_global=new MyDate(0,0,0,0,0,0);
-
-function LeapYear(y) {
-  return ( ((y%4)==0) && ((y%100)!=0) || ((y%400)==0) );
-}
-
-function solar2Day1(d) {
-  var offset,delta;
-  var i;
-  delta=d.y-BYEAR;
-  if(delta<0) {
-    return -1;
-  }
-  offset=Math.floor(delta*365)+Math.floor(delta/4)-Math.floor(delta/100)+Math.floor(delta/400);
-  for(i=1;i<d.m;i++) {
-    offset+=daysInSolarMonth[i];
-  }
-  if((d.m>2) && (LeapYear(d.y))) offset++;
-  offset+=d.d-1;
-  if((d.m==2) && LeapYear(d.y)) {
-    if(d.d>29) {
-      return -1;
-    }
-  }
-  else if(d.d>daysInSolarMonth[d.m]) {
-    return -1;
-  }
-  return offset;
-}
-
-function solar2Day(d) {
-  return (solar2Day1(d)-solar2Day1(solarFirstDate));
-}
-
-function make_yday() {
-  var year, i, leap;
-  var code;
-  for (year = 0; year < Nyear; year++) {
-    code = yearInfo[year];
-    leap = code & 0xf;
-    yday[year] = 0;
-    if (leap != 0) {
-      i = (code >> 16) & 0x1;
-      yday[year] += moon[i];
-    }
-    code >>= 4;
-    for (i = 0; i < Nmonth-1; i++) {
-      yday[year] += moon[code&0x1];
-      code >>= 1;
-    }
-    ymonth[year] = 12;
-    if (leap != 0) ymonth[year]++;
-  }
-  return Nyear;
-}
-
-function make_mday(year) {
-    var i, leapMonth,code;
-    code = yearInfo[year];
-    leapMonth = code & 0xf;
-    code >>= 4;
-    if (leapMonth == 0) {
-        mday[Nmonth] = 0;
-        for (i = Nmonth-1; i >= 1; i--) {
-            mday[i] = moon[code&0x1];
-            code >>= 1;
-        }
-    }
-    else {
-        i = (yearInfo[year] >> 16) & 0x1;
-        mday[leapMonth+1] = moon[i];
-        for (i = Nmonth; i >= 1; i--) {
-            if (i == leapMonth+1) i--;
-            mday[i] = moon[code&0x1];
-            code >>= 1;
-        }
-    }
-    return leapMonth;
-}
-
-function day2Lunar(offset,d) {
-  var i,m,nYear,leapMonth;
-  nYear = make_yday();
-  for (i=0; i<nYear && offset > 0; i++)  offset -= yday[i];
-  if (offset<0)  offset += yday[--i];
-  if (i==Nyear) {
-    return ;
-  }
-  d.y = i + LunarFirstDate.y;
-  leapMonth = make_mday(i);
-  for (m=1; m<=Nmonth && offset>0; m++)  offset -= mday[m];
-  if (offset<0) offset += mday[--m];
-  d.l= 0;
-  if (leapMonth>0)  {
-    d.l = (leapMonth == (m - 1));
-    if (m > leapMonth) --m;
-  }
-  d.m = m;
-  d.d = offset + 1;
-}
-
-function CalGZ(offset, d, g, z) {
-  var year, month;
-  year = d.y - LunarFirstDate.y;
-  month = year * 12 + d.m - 1;
-  g.y = (GanFirstDate.y + year) % 10;
-  z.y = (ZhiFirstDate.y + year) % 12;
-  g.m = (GanFirstDate.m + month) % 10;
-  z.m = (ZhiFirstDate.m + month) % 12;
-  g.d = (GanFirstDate.d + offset) % 10;
-  z.d = (ZhiFirstDate.d + offset) % 12;
-  z.h = Math.floor((d.h + 1) / 2) % 12;
-  g.h = (g.d * 12 + z.h) % 10;
-}
-
-function CmpDate(month1, day1, month2, day2) {
-    if (month1!=month2) return(month1-month2);
-    if (day1!=day2) return(day1-day2);
-    return(0);
-}
-
-function JieDate(ds, dl) {
-    var m, flag;
-    if (ds.m==1) {
-        flag = CmpDate(ds.m, ds.d, 1, fest[(ds.y - solarFirstDate.y - 1)*12+11]);
-        if (flag<0) dl.m = 11;
-        else if (flag>0) dl.m = 12;
-        dl.y = ds.y - 1;
-        return(flag==0);
-    }
-    for (m=2; m<=12; m++) {
-        flag = CmpDate(ds.m, ds.d, m, fest[(ds.y - solarFirstDate.y)*12+m-2]);
-        if (flag==0) m++;
-        if (flag<=0) break;
-    }
-    dl.m = (m-2) % 12;
-    dl.y = ds.y;
-    if ((dl.m)==0){
-        dl.y = ds.y - 1;
-        dl.m = 12;
-    }
-    return(flag==0);
-}
-
-function solar2Lunar() {
-  var offset;
-  offset=solar2Day(solar_global);
-  solar_global.w=(offset+solarFirstDate.w)%7;
-  if(solar_global.h==23) offset++;
-  day2Lunar(offset,lunar_global);
-  lunar_global.h=solar_global.h;
-  CalGZ(offset,lunar_global,gan_global,zhi_global);
-}
-
-function Lunar(type,my_y,my_m,my_d) {
-  if(type==0) {
-    solar_global.y=my_y;
-    solar_global.m=my_m;
-    solar_global.d=my_d;
-    solar_global.h=0;
-    solar2Lunar();
-  }
-}
-
-
-// =============================================================================
-// 核心計算函數 - 完全對準 cubshuang/ZiWeiDouShu 原始實現
-// 來源: https://github.com/cubshuang/ZiWeiDouShu/blob/master/js/ziweicore.js
-// =============================================================================
-
-// cubshuang 原始 computeZiWei 函數結構 - 完全對準 demo 頁面實際實現
-function computeZiWei(y_Solar, m_Solar, d_Solar, h_Solar, g_Solar) {
-    // 1. 設定全域變數 (完全按照 cubshuang 的方式)
-    var yS = y_Solar;
-    var mS = m_Solar;
-    var dS = d_Solar;
-    
-    // 2. 農曆轉換 (完全按照 cubshuang 的方式)
-    Lunar(0, yS, mS, dS);
-    
-    // 3. 計算年干地支 (完全按照 cubshuang 的方式)
-    var y = HeavenlyStems[(yS - 4) % 10] + EarthlyBranches[(yS - 4) % 12];
-    var m = lunar_global.m;  // 農曆月份
-    var d = lunar_global.d;  // 農曆日期
-    var h = h_Solar;  // 時辰地支
-    var g = g_Solar;  // 性別
-    
-    // 4. 年干地支索引 (完全按照 cubshuang 的方式：從字符串中提取)
-    var y1Pos = HeavenlyStems.indexOf(y.substring(0, 1));
-    var y2Pos = EarthlyBranches.indexOf(y.substring(1, 2));
-    
-    // 5. 時辰索引
-    var hPos = EarthlyBranches.indexOf(h);
-    
-    // 6. 設定紫微斗數基礎 (完全按照 cubshuang 的 setZiwei 函數)
-    // 注意：setZiwei 使用全域變數 hPos, m, y1Pos
-    setZiwei(d);
-    
-    // 7. 安星 (完全按照 cubshuang 的 stepSetStar 函數)
-    // 注意：stepSetStar 使用全域變數 y, m, d, h, y1Pos, y2Pos, hPos
-    stepSetStar(y, m, d, h);
-    
-    // 8. 返回 Place12 (十二宮配置)
-    return Place12;
-}
-
-// cubshuang 原始 setZiwei 函數 - 完全對準 demo 頁面實際實現
-// 注意：此函數使用全域變數 hPos, m, y1Pos
-function setZiwei(d) {
-    // 命宮定位 (完全按照 cubshuang 公式)
-    l = EarthlyBranches[((12-hPos)+1+m*1.0)%12];
-    lPos = EarthlyBranches.indexOf(l);
-    
-    // 身宮定位 (完全按照 cubshuang 公式)
-    b = EarthlyBranches[(12-((22-hPos)+1-m*1.0)%12)%12];
-    bPos = EarthlyBranches.indexOf(b);
-    
-    // 五行局 (完全按照 cubshuang 公式)
-    f = FiveElements[FiveEleArr[y1Pos%5][((lPos-(lPos%2==0?0:1))/2)%6]];
-    fIndex = FiveElements.indexOf(f);
-    
-    // 紫微定位 (完全按照 cubshuang 公式)
-    z = EarthlyBranches[FiveEleTable[fIndex][d-1]];
-    zPos = EarthlyBranches.indexOf(z);
-}
-
-// cubshuang 原始 stepSetStar 函數 - 完全對準 demo 頁面實際實現
-// 重要修正：Place12[i] 中的 i 直接對應地支索引（0=子, 1=丑, ..., 11=亥），而非以命宮為基準的相對位置
-// 注意：此函數使用全域變數 y1Pos, y2Pos, hPos, lPos, bPos, zPos
-function stepSetStar(y, m, d, h) {
-    // 主星安星 (完全按照 cubshuang 的方式)
-    var s14 = Star_A14[zPos];
-    var sZ06 = getStarArr(Star_Z06, 7, zPos);
-    var sT08 = getStarArr(Star_T08, 8, sZ06[6]);
-    
-    // 輔星安星 (完全按照 cubshuang 的方式)
-    var sG07 = getStarArrByPosArr(Star_G07, 7, [hPos, hPos, m-1, m-1, y1Pos, y1Pos, y1Pos]);
-    
-    // 四化星 (完全按照 cubshuang 的方式)
-    var sS04 = getStarArr(Star_S04, 4, y1Pos);
-    
-    // 煞星 (完全按照 cubshuang 的方式)
-    var sB06 = [
-        Star_B06[0][y1Pos],
-        Star_B06[1][y1Pos],
-        Star_B06[2][y2Pos%4][hPos],
-        Star_B06[3][y2Pos%4][hPos],
-        Star_B06[4][hPos],
-        Star_B06[5][hPos]
-    ];
-    
-    // 雜曜 (完全按照 cubshuang 的方式)
-    var OS05 = getStarArr(Star_OS5, 5, y2Pos);
-    
-    // 構建 Place12 - 完全按照 cubshuang demo 頁面的實際實現
-    // 關鍵：Place12[i] 中的 i 直接對應地支索引（0=子, 1=丑, ..., 11=亥）
-    Place12 = new Array(12);
-    
-    for (var i = 0; i < 12; i++) {
-        // i 直接是地支索引，不需要轉換
-        var StarA = [], StarB = [], StarC = [], Star6 = [];
-        var lenStar = [0, 0, 0, 0];
-        
-        // 主星 - 紫微星系 (6顆)
-        for (var k = 0; k < 6; k++) {
-            if (sZ06[k] === i) {
-                StarA[lenStar[0]] = StarM_A14[k] + getS04Str(StarM_A14[k], sS04);
-                lenStar[0] += 1;
-            }
-            // 煞星 (6顆) - 與紫微星系一起檢查
-            if (sB06[k] === i) {
-                StarB[lenStar[1]] = StarM_B06[k];
-                lenStar[1] += 1;
-            }
-        }
-        
-        // 主星 - 天府星系 (8顆)
-        for (var k = 0; k < 8; k++) {
-            if (sT08[k] === i) {
-                StarA[lenStar[0]] = StarM_A14[k+6] + getS04Str(StarM_A14[k+6], sS04);
-                lenStar[0] += 1;
-            }
-        }
-        
-        // 輔星 (7顆)
-        for (var k = 0; k < 7; k++) {
-            if (sG07[k] === i) {
-                Star6[lenStar[3]] = StarM_A07[k] + getS04Str(StarM_A07[k], sS04);
-                lenStar[3] += 1;
-            }
-        }
-        
-        // 雜曜 (5顆)
-        for (var k = 0; k < 5; k++) {
-            if (OS05[k] === i) {
-                StarC[lenStar[2]] = StarO_S05[k];
-                lenStar[2] += 1;
-            }
-        }
-        
-        // 構建 Place12[i] - 完全按照 demo 頁面的格式
-        // i 是地支索引，宮位名稱需要根據命宮位置計算
-        Place12[i] = {
-            MangA: HeavenlyStems[((y1Pos%5)*2+(i<2?i+2:i)%10)%10] + "<br/>" + EarthlyBranches[i],
-            MangB: Palace[(12-lPos+i)%12],  // 宮位名稱：根據命宮位置計算
-            MangC: (bPos==i ? Palace[12] : ""),  // 身宮標記
-            StarA: StarA,  // 主星
-            StarB: StarB,  // 煞星
-            StarC: StarC,  // 雜曜
-            Star6: Star6   // 輔星
-        };
-    }
-}
-
-// 全域變數 (cubshuang 原始實現使用全域變數)
-// 注意：這些變數在 computeZiWei, setZiwei, stepSetStar 之間共享
-var y, m, d, h, g;  // 年月日時性別
-var yS, mS, dS;  // 公曆年月日
-var y1Pos, y2Pos, hPos;  // 年干、年支、時辰索引
-var l, lPos, b, bPos, f, fIndex, z, zPos;  // 命宮、身宮、五行局、紫微
-var Place12;  // 十二宮配置
-
-// 主要計算函數 - 封裝為標準接口
-function calculateZiWeiChartComplete(birthData) {
-    try {
-        // 轉換輸入格式為 cubshuang 格式
-        var y_Solar = birthData.year;
-        var m_Solar = birthData.month;
-        var d_Solar = birthData.day;
-        var h_Solar = birthData.hour;  // 時辰地支，如 '午'
-        var g_Solar = birthData.gender;
-        
-        // 執行 cubshuang 原始計算函數
-        computeZiWei(y_Solar, m_Solar, d_Solar, h_Solar, g_Solar);
-        
-        // 取得農曆資訊
-        var lunarYear = GanGB[gan_global.y] + ZhiGB[zhi_global.y];
-        var lunarMonth = lunar_global.m;
-        var lunarDay = lunar_global.d;
-        var isLeapMonth = lunar_global.l;
-        
-        // 計算年干地支位置 (用於顯示)
-        var y1Pos = gan_global.y;
-        var y2Pos = zhi_global.y;
-        
-        // 組合結果
-        var result = {
-            basicInfo: {
-                solarDate: `${birthData.year}年${birthData.month}月${birthData.day}日 ${birthData.hour}:${birthData.minute || '00'}`,
-                lunarDate: `${lunarYear}年${isLeapMonth ? '閏' : ''}${lunarMonth}月${lunarDay}日 ${birthData.hour}時`,
-                gender: birthData.gender === 'male' ? '男' : '女',
-                location: birthData.location,
-                lifePalace: `${HeavenlyStems[(y1Pos + lPos) % 10]}${l}`,
-                bodyPalace: `${HeavenlyStems[(y1Pos + bPos) % 10]}${b}`,
-                elementalBureau: f
-            },
-            calculationSource: {
-                engine: "cubshuang/ZiWeiDouShu",
-                version: "v5",
-                implementationVersion: "2.8.0",
-                repository: "https://github.com/cubshuang/ZiWeiDouShu",
-                demoPage: "https://cubshuang.github.io/ZiWeiDouShu/",
-                license: "MIT License",
-                attribution: "完全對準 cubshuang/ZiWeiDouShu demo 頁面實際實現，修正 Place12 索引方式"
-            },
-            palaceConfiguration: Place12,
-            fourTransformations: {
-                L: getStarArr(Star_S04, 4, y1Pos)[0], // 化祿
-                Q: getStarArr(Star_S04, 4, y1Pos)[1], // 化權
-                K: getStarArr(Star_S04, 4, y1Pos)[2], // 化科
-                J: getStarArr(Star_S04, 4, y1Pos)[3]  // 化忌
-            },
-            calculationStatus: 'SUCCESS'
-        };
-        
-        return result;
-        
-    } catch (error) {
-        return {
-            calculationStatus: 'ERROR',
-            errorMessage: error.message,
-            calculationSource: {
-                engine: "cubshuang/ZiWeiDouShu",
-                version: "v5",
-                implementationVersion: "2.8.0",
-                repository: "https://github.com/cubshuang/ZiWeiDouShu",
-                demoPage: "https://cubshuang.github.io/ZiWeiDouShu/",
-                license: "MIT License"
-            }
-        };
-    }
-}
-
-// =============================================================================
-// 輔助函數 - 完全對準 cubshuang/ZiWeiDouShu 原始實現
-// 來源: https://github.com/cubshuang/ZiWeiDouShu/blob/master/js/ziweicore.js
-// =============================================================================
-
-// cubshuang 原始 getStarArr 函數
-function getStarArr(STAR, size, pos) {
-    var starArray = [];
-    for (var i = 0; i < size; i++) {
-        starArray[i] = STAR[i][pos];
-    }
-    return starArray;
-}
-
-// cubshuang 原始 getStarArrByPosArr 函數
-function getStarArrByPosArr(STAR, size, PosArr) {
-    var starArray = [];
-    for (var i = 0; i < size; i++) {
-        starArray[i] = STAR[i][PosArr[i]];
-    }
-    return starArray;
-}
-
-function getS04Str(starName, sS04) {
-    // sS04 是四化星陣列 [化祿星, 化權星, 化科星, 化忌星]
-    if (sS04[0] === starName) return '[祿]';
-    if (sS04[1] === starName) return '[權]';
-    if (sS04[2] === starName) return '[科]';
-    if (sS04[3] === starName) return '[忌]';
-    return '';
-}
-
-
-
-
-
-
-// 🧪 標準測試函數
-function runStandardTest() {
-    const testData = {
-        year: 1980,
-        month: 12,
-        day: 28,
-        hour: '午',
-        minute: 45,
-        gender: 'male',
-        location: '台南市'
-    };
-    
-    return calculateZiWeiChartComplete(testData);
-}
-
+```bash
+node bmad-astrology-expert/scripts/generate_chart.js --year 1980 --month 12 --day 28 --hour 11 --minute 45 --gender male --target-year 2026 \
+  | node bmad-astrology-expert/scripts/render_chart_grid.js
+node bmad-astrology-expert/scripts/render_chart_grid.js --input chart.json
 ```
 
-## 📋 使用指引
+- 4×4 方盤，十二宮依地支位置排列：上排巳午未申，下排寅丑子亥，左欄辰卯，右欄酉戌；格寬以全形字 2 欄計算，整張 77 欄。
+- 每格由上而下：干支、宮名（身宮加 `〔身〕`）、主星一行一顆、其餘星曜（`StarB`、`Star6`、`StarC` 各自成行，放不下時換行）、最後一行是該宮的大限歲數。
+- 生年四化寫在星名後，例如 `天同化忌`。主星的廟旺陷寫成 `天同(陷)化忌`，取自 `extended.starBrightness`，只標十四主星。
+- extended 不可用時（`--no-extended`、`extended.error`、`_consistencyCheck.match` 為 false）不標廟旺陷，方盤最後一行改為「廟旺陷無法由命盤資料驗證」。
+- 中央是公曆與農曆生日、性別、出生地（有提供時）、命宮、身宮、五行局與生年四化。
+- 方盤下方是起運歲數與順逆行；JSON 有 `annualFortune` 時另列流年干支、虛歲、流年命宮、流年四化與所在大限。流月、流日、流時不在方盤內。
+- 對齊以等寬字型、全形字佔 2 欄為前提：終端機可以對齊；網頁上的 Markdown 程式碼區塊可能因字型而沒有對齊，內容不受影響。
+- 輸入無法排成方盤時（空輸入、不是 JSON、`calculationStatus` 不是 `SUCCESS`、十二宮不完整、方盤要顯示的欄位缺漏或型別不符、要顯示的文字含換行或 Tab 等控制字元），腳本在 stderr 說明原因並以非 0 結束，不輸出方盤；此時回報錯誤並停止。排盤腳本因參數錯誤而沒有輸出時，管線後段同樣以非 0 結束。
 
-### 基本使用方式
-```javascript
-// 執行排盤計算
-const birthData = {
-    year: 1980,
-    month: 12, 
-    day: 28,
-    hour: '午',
-    minute: 45,
-    gender: 'male',
-    location: '台南市'
-};
+重點解讀、完整命書與流年正文採白話敘述。命盤依據與來源集中在文末，依 `SKILL.md` 的「查核資料」標示。
 
-const chart = calculateZiWeiChartComplete(birthData);
-console.log(chart);
+## HTML 命盤
+
+使用者要求 HTML、網頁版，或要把命盤存檔、分享時，以 `render_chart_html.js` 把同一份排盤 JSON 轉成 HTML 檔。使用時機與交付方式以 `SKILL.md`「命盤輸出契約」為準。
+
+```bash
+node bmad-astrology-expert/scripts/generate_chart.js --year 1980 --month 12 --day 28 --hour 11 --minute 45 --gender male --target-year 2026 \
+  | node bmad-astrology-expert/scripts/render_chart_html.js --output chart.html
+node bmad-astrology-expert/scripts/render_chart_html.js --input chart.json --output chart.html
 ```
 
+- 輸出是一份完整自足的 HTML 文件：樣式內嵌，不含 script，不引用任何外部資源。存檔後用瀏覽器開啟即可。
+- 防止輸入的文字變成標記，靠的是文字跳脫（見下）。Content-Security-Policy 是另一層保護：禁止執行腳本、載入外部資源、送出表單與改變基底網址；它擋不住頁面導覽（例如 `<meta refresh>` 或連結），所以跳脫不能省。
+- 方盤是 4 列 4 欄的表格，宮位位置與文字方盤相同，中央區域佔中間 2×2；格線與欄寬由樣式決定，不依賴字型的字寬。
+- 資料項目與文字方盤相同：每格由上而下是干支、宮名（身宮加 `〔身〕`）、主星一行一顆、其餘星曜（`StarB`、`Star6`、`StarC` 各自成行）、該宮的大限歲數；中央是基本資料；下方是起運、順逆行、流年摘要與廟旺陷說明。流月、流日、流時不在其中。
+- 輔助標示：四化的文字「化祿／化權／化科／化忌」照常顯示，另以顏色區分（祿琥珀、權紫、科綠、忌紅）；主星加粗；命宮所在格有底色，身宮所在格有框線。顏色只用來區分，不代表命理判斷。配色跟隨系統的淺色／深色設定。
+- 廟旺陷的規則與方盤相同：extended 不可用時不標示，並註明「廟旺陷無法由命盤資料驗證」。
+- 螢幕寬度不足時，方盤維持 4 列 4 欄，在方盤區域內橫向捲動。
+- 來自排盤 JSON 的文字（出生地、星名等）一律跳脫後只當成文字顯示，不會變成標籤。
+- `--output <路徑>`：整份 HTML 產生完成後才寫檔，標準輸出沒有內容；轉換失敗時不建立也不覆寫該檔。未指定時 HTML 輸出到標準輸出。
+- 無法轉換的輸入與方盤腳本相同（兩支腳本共用 `chart-render-input.js` 的檢查）：在 stderr 說明原因並以非 0 結束，不輸出命盤。唯一的差異是文字方盤因格寬而拒絕的過長文字，HTML 會排出，並在格子內換行。
+- 轉換成功時腳本沒有任何提示文字；加上 `--output` 時標準輸出是空的。解讀用的排盤 JSON 要另外取得，廟旺陷是否可用以 JSON 的 `extended._consistencyCheck.match` 判斷。
 
-### 標準測試用例
-```javascript
-// 執行標準測試
-const testResult = runStandardTest();
-console.log('標準測試結果:', testResult);
+## 擴充輸出（dual-engine 補充，預設啟用）
 
-```
+輸出 JSON **預設**含 `extended` 區塊，由 vendored iztro 引擎產生 cubshuang 未提供的補充運限。
+加 `--no-extended` 可關閉，取得純主盤輸出。
 
-## ⚡ 智能體執行流程
+- `extended._consistencyCheck`: iztro 自算盤 vs cubshuang 主盤的命宮/身宮/五行局/紫微位置，以及二十顆有廟旺陷星曜的位置（`starPositions`）比對結果；提供 `--target-year` 時另比對流年干支（`horoscopeYear`）
+- `extended.starBrightness[]`: 星曜廟旺陷 `{star, branch, brightness}`，涵蓋十四主星與文昌、文曲、擎羊、陀羅、火星、鈴星；`brightness` 為 廟、旺、得、利、平、不、陷 之一（得=得地、不=不得地），僅收錄兩引擎位置一致的星
+- `extended.natalSpirits[]`: 每宮的長生十二神、博士十二神、將前十二神、歲前十二神、小限歲數
+- `extended.horoscope`（需 `--target-year` 或 `--target-date`）: 大限(decadal) / 小限(minorYear) / 流年(yearly) / 流月(monthly) / 流日(daily) / 流時(hourly)，含流耀動星
 
-當收到用戶的排盤請求時：
+規則：
 
-1. **解析輸入**: 將用戶提供的出生資訊轉換為標準格式
-2. **執行計算**: 直接調用上方的 `calculateZiWeiChartComplete()` 函數
-3. **驗證結果**: 檢查計算狀態和結果完整性
-4. **格式化輸出**: 提供JSON結果格式
-6. **標示來源**: 在結果中明確標示計算引擎來源
-7. **提供解釋**: 對重要的命盤特點進行說明
+- **主排盤唯一真理來源仍是 `scripts/cubshuang-engine.js`**；`extended.*` 僅為補充，不得覆寫主盤結論。
+- `extended` 為確定性輸出：同輸入產生同 `extended`，determinism 不受影響。
+- 需要與舊版 byte-identical 比對時，用 `--no-extended` 取得純主盤。
+- 若 `extended._consistencyCheck.match` 為 `false`，代表兩引擎分歧，停止採用該筆 `extended` 並回報。
+- iztro vendored 來源與升級方式見 `scripts/vendor/iztro/UPGRADE.md`。
 
-## 🎯 執行範例
+## Determinism（可重現性）
 
-**用戶輸入**: "請幫我排 1980年12月28日 11:45，男，台南市的命盤"
+同一組輸入條件，在同一版本的腳本與資料表下，應得到相同命盤輸出。
 
-**智能體執行**:
-```javascript
-const result = calculateZiWeiChartComplete({
-    year: 1980,
-    month: 12,
-    day: 28, 
-    hour: '午',
-    minute: 45,
-    gender: 'male',
-    location: '台南市'
-});
-```
+建議檢查：使用同一組輸入連續執行兩次 `bmad-astrology-expert/scripts/generate_chart.js`，再比對兩份輸出 JSON 是否完全一致。
 
-**輸出格式化**: 將結果轉換為完整的命盤展示，包含：
-- JSON格式的詳細計算結果
-- 計算來源和授權資訊標示
+期望結果：兩份輸出內容一致。
 
-## 📊 計算方式說明
+## 已知版本背景（摘要）
 
-**計算引擎**: cubshuang/ZiWeiDouShu v5  
-**來源專案**: https://github.com/cubshuang/ZiWeiDouShu  
-**Demo 頁面**: https://cubshuang.github.io/ZiWeiDouShu/  
-**授權方式**: MIT License  
-**計算方式**: 完全對準 demo 頁面的實際 JavaScript 實現，無任何省略或精簡  
+- 引擎來源：cubshuang/ZiWeiDouShu
+- 本專案實作基於對齊 demo 行為的策略（含 Place12 索引方式修正）
+- 具體邏輯與修正細節以 `scripts/cubshuang-engine.js` 內註解與實作為準
 
-### 完全對準保證
+## 維護原則
 
-✅ **核心函數完全一致**：
-- `computeZiWei()` - 主計算函數，完全按照 demo 頁面實現
-- `setZiwei(d)` - 命宮身宮定位，完全按照 demo 頁面公式
-- `stepSetStar(y, m, d, h)` - 星曜安星，完全按照 demo 頁面邏輯
+1. **不要在 reference 內複製引擎程式碼**
+2. 需要更新計算邏輯時，只改 `scripts/`
+3. 文檔僅描述「如何使用」與「行為契約」
+4. 每次改動 `scripts/` 或 `assets/data/` 後，應做 smoke + determinism 檢查
+5. 改動 `render_chart_grid.js` 後執行 `node bmad-astrology-expert/tests/chart-grid.js`；方盤格式有意變更時同步修改 `tests/fixtures/chart-grid/handmade/` 的人工基準方盤，再以 `--update` 重建文字快照
+6. 改動 `render_chart_html.js` 後執行 `node bmad-astrology-expert/tests/chart-html.js`；HTML 的格式或樣式有意變更時先改 `tests/fixtures/chart-html/handmade/` 的手寫基準 HTML，再以 `--update` 重建快照
+7. 改動 `chart-render-input.js` 後，上述兩個測試都要執行
 
-✅ **數據表完全一致**：
-- 所有星曜表（Star_A14, Star_Z06, Star_T08, Star_G07, Star_S04, Star_B06, Star_OS5）
-- 五行局表（FiveEleTable, FiveEleArr）
-- 天干地支定義
+## 常見錯誤處理
 
-✅ **計算流程完全一致**：
-- 年干計算：`(yS - 4) % 10` 和 `(yS - 4) % 12`（與 demo 頁面一致）
-- 年干地支索引：從字符串中提取 `y1Pos = HeavenlyStems.indexOf(y.substring(0,1))`（與 demo 頁面一致）
-- 命宮公式：`((12-hPos)+1+m*1.0)%12`（與 demo 頁面一致）
-- 身宮公式：`(12-((22-hPos)+1-m*1.0)%12)%12`（與 demo 頁面一致）
-- **Place12 構建**：`Place12[i]` 中的 `i` 直接對應地支索引（0=子, 1=丑, ..., 11=亥），這是關鍵修正點
+- 參數缺漏：補齊必要參數後重跑
+- JSON 解析失敗：視為執行失敗，停止後續解盤
+- 結果不一致：先檢查是否有版本/參數/環境差異，再檢查腳本變更
 
-### ⚠️ 重要修正說明
+## 相關文件
 
-本次修正基於對 demo 頁面實際源碼的深入分析，發現了關鍵差異：
-
-1. **Place12 索引方式**：demo 頁面中 `Place12[i]` 的 `i` 直接對應地支索引，而非以命宮為基準的相對位置
-2. **星曜匹配邏輯**：在 `stepSetStar` 中，星曜位置直接與地支索引 `i` 比較，而非轉換後的相對位置
-3. **宮位名稱計算**：使用 `Palace[(12-lPos+i)%12]` 來計算宮位名稱，其中 `i` 是地支索引
-
-此命盤使用完全對準 cubshuang/ZiWeiDouShu demo 頁面的計算邏輯，確保計算結果與 demo 頁面 100% 一致，無任何誤差。
-
-## 🔧 技術優勢
-
-✅ **100% 準確性**: 完全對準 cubshuang demo 頁面的計算邏輯，無任何省略或精簡（v2.8.0 修正 Place12 索引方式）  
-✅ **完全確定性**: 相同輸入必定產生相同輸出，與 demo 頁面結果完全一致  
-✅ **無外部依賴**: 所有計算邏輯都在文檔內  
-✅ **開源透明**: 基於開源專案，計算邏輯完全透明  
-✅ **完全可追溯**: 每一步計算都可檢查，完全對應 demo 頁面源碼  
-✅ **文檔驅動**: 符合 BMad 的核心理念  
-✅ **來源標示**: 明確標示計算引擎來源、版本和授權資訊  
-✅ **無誤差保證**: 完全對準 demo 頁面實現，確保無明顯誤差  
-✅ **版本追蹤**: 實現版本 2.8.0，記錄所有關鍵修正  
+- `bmad-astrology-expert/SKILL.md`
+- `bmad-astrology-expert/README.md`
+- `AGENTS.md`

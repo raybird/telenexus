@@ -1,0 +1,231 @@
+# 宮位結構核心規則數據檔案
+# 定義宮位結構的基本規則和計算方法（核心規則層）
+# 版本: 1.0.0
+# 創建日期: 2025-09-13
+
+data_metadata:
+  name: "宮位結構核心規則"
+  version: "1.0.0"
+  description: "宮位結構的基本規則和計算方法，屬於核心規則層（不變規則）"
+  author: "BMAD Astrology Framework"
+  created_date: "2025-09-13"
+  last_updated: "2026-10-01"
+  layer_type: "core_rules"
+  rule_type: "immutable"
+
+# 十二宮位基本定義
+twelve_palaces:
+  basic_definition:
+    name: "十二宮位基本定義"
+    description: "十二宮位的基本屬性和特徵"
+    total_count: 12
+    cycle: "命宮、兄弟宮、夫妻宮、子女宮、財帛宮、疾厄宮、遷移宮、奴僕宮、官祿宮、田宅宮、福德宮、父母宮"
+    
+  palace_properties:
+    name: "宮位屬性"
+    description: "十二宮位的基本屬性"
+    palaces:
+      - palace: "命宮"
+        position: 1
+        element: "水"
+        yin_yang: "陽"
+        description: "代表個人、性格、外貌"
+        
+      - palace: "兄弟宮"
+        position: 2
+        element: "土"
+        yin_yang: "陰"
+        description: "代表兄弟姐妹、朋友、同事"
+        
+      - palace: "夫妻宮"
+        position: 3
+        element: "火"
+        yin_yang: "陽"
+        description: "代表配偶、感情、婚姻"
+        
+      - palace: "子女宮"
+        position: 4
+        element: "木"
+        yin_yang: "陰"
+        description: "代表子女、學生、下屬"
+        
+      - palace: "財帛宮"
+        position: 5
+        element: "金"
+        yin_yang: "陽"
+        description: "代表財富、理財、投資"
+        
+      - palace: "疾厄宮"
+        position: 6
+        element: "土"
+        yin_yang: "陰"
+        description: "代表健康、疾病、意外"
+        
+      - palace: "遷移宮"
+        position: 7
+        element: "水"
+        yin_yang: "陽"
+        description: "代表遷移、旅行、環境"
+        
+      - palace: "奴僕宮"
+        position: 8
+        element: "火"
+        yin_yang: "陰"
+        description: "代表下屬、朋友、社交"
+        
+      - palace: "官祿宮"
+        position: 9
+        element: "木"
+        yin_yang: "陽"
+        description: "代表事業、工作、名聲"
+        
+      - palace: "田宅宮"
+        position: 10
+        element: "金"
+        yin_yang: "陰"
+        description: "代表不動產、家庭、居住"
+        
+      - palace: "福德宮"
+        position: 11
+        element: "土"
+        yin_yang: "陽"
+        description: "代表福氣、享受、精神"
+        
+      - palace: "父母宮"
+        position: 12
+        element: "水"
+        yin_yang: "陰"
+        description: "代表父母、長輩、上司"
+
+# 宮位計算規則
+# 注意：宮位位置一律以 scripts/generate_chart.js 的輸出為準，AI 不得自行計算或臆測。
+# 實際命宮／身宮見 basicInfo.lifePalace / basicInfo.bodyPalace；
+# 十二宮各宮名稱與宮干支見 palaceConfiguration[].{MangB, MangA}（index 為地支子..亥）。
+
+# 宮位關係規則
+palace_relationships:
+  basic_concept:
+    name: "宮位關係基本概念"
+    description: "宮位之間的相互關係"
+    types: ["三合", "對沖", "刑"]
+    
+  relationship_rules:
+    name: "關係規則"
+    description: "宮位關係的判斷規則"
+    rules:
+      - rule: "三合"
+        description: "相隔4個宮位的關係"
+        formula: "三合宮位 = (主宮位 + 4) % 12, (主宮位 + 8) % 12"
+        example: "命宮三合：財帛宮(5)、官祿宮(9)"
+        
+      - rule: "對沖"
+        description: "相隔6個宮位的關係"
+        formula: "對沖宮位 = (主宮位 + 6) % 12"
+        example: "命宮對沖：遷移宮(7)"
+        
+      - rule: "刑"
+        description: "依宮位地支判定（三刑、自刑），不以宮位間隔計算"
+        reference: "palace-relations.yaml 的 conflict_relations"
+
+# 宮位強弱規則
+# 注意：宮位強弱須以定性描述（強／中／弱）並列出依據的宮位與星曜欄位，不得換算為數值分數。
+# 以下「星曜廟旺」「星曜得地」「星曜陷地」等廟旺陷相關描述屬傳統參考分級。主盤 JSON
+# 不含廟旺陷；本命盤的廟旺陷一律讀取 chart_data.extended.starBrightness（{star, branch,
+# brightness}，涵蓋十四主星＋文昌、文曲、擎羊、陀羅、火星、鈴星），且僅在
+# extended._consistencyCheck.match === true 時可採用。extended 不可用時（--no-extended、
+# 有 error，或一致性檢查為 false），若強弱判斷依賴廟旺陷，須在分析中標註「無法由命盤資料
+# 驗證」，改以四化、輔星配置、宮位關係等命盤實際欄位為依據。
+palace_strength:
+  basic_concept:
+    name: "宮位強弱基本概念"
+    description: "宮位強弱程度的定性分級"
+    levels: ["極強", "很強", "強", "中等", "弱", "很弱", "極弱"]
+
+  strength_rules:
+    name: "強弱規則"
+    description: "宮位強弱的判斷規則（定性描述，非數值評分）"
+    rules:
+      - rule: "極強"
+        description: "宮位強勢"
+        characteristics: ["星曜廟旺（見上方說明，取自 extended.starBrightness）", "四化有利", "宮位和諧"]
+
+      - rule: "很強"
+        description: "宮位較強"
+        characteristics: ["星曜得地（見上方說明，取自 extended.starBrightness）", "四化良好", "宮位正常"]
+
+      - rule: "強"
+        description: "宮位偏強"
+        characteristics: ["星曜平和（見上方說明，取自 extended.starBrightness）", "四化一般", "宮位平穩"]
+
+      - rule: "中等"
+        description: "宮位中等"
+        characteristics: ["星曜失地（見上方說明，取自 extended.starBrightness）", "四化較弱", "宮位較弱"]
+
+      - rule: "弱"
+        description: "宮位偏弱"
+        characteristics: ["星曜陷地（見上方說明，取自 extended.starBrightness）", "四化很弱", "宮位很弱"]
+
+      - rule: "很弱"
+        description: "宮位較弱"
+        characteristics: ["星曜狀態不利（見上方說明，取自 extended.starBrightness）", "四化極弱", "宮位極弱"]
+
+      - rule: "極弱"
+        description: "宮位弱勢"
+        characteristics: ["星曜狀態不利（見上方說明，取自 extended.starBrightness）", "四化極弱", "宮位極弱"]
+
+# 宮位應用規則
+palace_application:
+  personality_analysis:
+    name: "個性分析應用"
+    description: "宮位在個性分析中的應用"
+    rules:
+      - rule: "命宮個性"
+        description: "命宮決定基本個性特質"
+        
+      - rule: "其他宮位個性"
+        description: "其他宮位影響個性的細節特徵"
+        
+      - rule: "宮位強弱個性"
+        description: "宮位強弱影響個性的強弱"
+        
+  fortune_analysis:
+    name: "運勢分析應用"
+    description: "宮位在運勢分析中的應用"
+    rules:
+      - rule: "命宮運勢"
+        description: "命宮決定基本運勢走向"
+        
+      - rule: "其他宮位運勢"
+        description: "其他宮位影響運勢的細節變化"
+        
+      - rule: "宮位強弱運勢"
+        description: "宮位強弱影響運勢的強弱"
+        
+  life_areas:
+    name: "人生領域應用"
+    description: "宮位在人生領域分析中的應用"
+    rules:
+      - rule: "事業領域"
+        description: "官祿宮代表事業發展"
+        
+      - rule: "財富領域"
+        description: "財帛宮代表財富狀況"
+        
+      - rule: "感情領域"
+        description: "夫妻宮代表感情婚姻"
+        
+      - rule: "健康領域"
+        description: "疾厄宮代表健康狀況"
+        
+      - rule: "家庭領域"
+        description: "田宅宮代表家庭狀況"
+        
+      - rule: "社交領域"
+        description: "奴僕宮代表社交關係"
+
+# 版本歷史
+version_history:
+  - version: "1.0.0"
+    date: "2025-09-13"
+    changes: "初始版本，包含完整的宮位結構核心規則"
+    author: "BMAD Astrology Framework"

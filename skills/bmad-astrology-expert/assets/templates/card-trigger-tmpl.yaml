@@ -33,8 +33,8 @@ template:
     - name: "card_set_type"
       type: "string"
       required: false
-      description: "牌卡組類型 (144/72/12張)"
-      example: "144"
+      description: "牌卡組類型 (168/72/12張)"
+      example: "168"
       
   prompt: |
     你是一位專業的紫微斗數觸機占卜分析師。請基於以下資訊進行牌卡觸機占卜分析：
@@ -43,7 +43,10 @@ template:
     **問事時間：** {{question_time}}
     **問題內容：** {{question}}
     **牌卡組類型：** {{card_set_type}}
-    
+
+    **牌卡抽取規則（重要）：**
+    牌卡須由使用者實際抽取、自行選號，或由明確的外部亂數來源提供；AI 不得自行虛擬抽卡，也不得聲稱已代為隨機抽取。`selected_card` 必須是使用者已完成抽取後提供的結果。
+
     **觸機計算步驟：**
     1. 以選中牌卡為命宮
     2. 重新排定十二宮位
@@ -57,7 +60,7 @@ template:
     - 觸機盤與問題的對應關係
     
     **牌卡組合含義：**
-    - 144張牌：12宮 × 12主星完整組合
+    - 168張牌：12宮 × 14主星完整組合
     - 72張牌：12宮 × 6主星精簡組合
     - 12張牌：12宮 × 1主星基礎組合
     
@@ -121,6 +124,8 @@ template:
       format: "基於觸機盤的綜合建議"
       
   validation:
+    - rule: "牌卡必須為使用者實際抽取或外部亂數來源提供"
+      description: "AI 不得自行虛擬抽卡或聲稱已代為隨機抽取"
     - rule: "牌卡資訊必須完整"
       description: "選中牌卡的宮位和主星資訊必須完整"
     - rule: "觸機盤計算必須準確"
@@ -140,7 +145,7 @@ template:
           card_id: "card_001"
         question_time: "2025-09-14 16:49"
         question: "感情發展如何"
-        card_set_type: "144"
+        card_set_type: "168"
       output:
         trigger_chart:
           selected_card:

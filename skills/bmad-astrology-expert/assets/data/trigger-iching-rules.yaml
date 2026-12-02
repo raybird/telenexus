@@ -1,0 +1,141 @@
+trigger_iching_rules:
+  name: "觸機易經規則庫"
+  version: "1.0.0"
+  description: "觸機盤與易經64卦的轉換規則"
+  created_date: "2025-09-14"
+  
+  trigger_to_hexagram:
+    name: "起卦方法：梅花易數「年月日時起卦」法"
+    description: "以問事時間的農曆年月日時起卦，數字全部來自 generate_chart.js 的輸出，AI 不得自行換算農曆或猜測數字"
+
+    calculation_method:
+      step1: "以問事時間執行 generate_chart.js（可加 --no-extended），讀取 basicInfo.lunarDate 取得農曆日期"
+      step2: "由 lunarDate 解析：年支序（子1 丑2 … 亥12，依年干支的地支換算）、農曆月（若為閏月，以顯示的月份數字為準）、農曆日、時支序（子1 … 亥12，依問事時辰換算）"
+      xiantian_bagua_number: "先天八卦數：乾1 兌2 離3 震4 巽5 坎6 艮7 坤8"
+      upper_trigram: "上卦 = (年支序 + 月 + 日) mod 8；餘數為 0 時取 8"
+      lower_trigram: "下卦 = (年支序 + 月 + 日 + 時支序) mod 8；餘數為 0 時取 8"
+      changing_line: "動爻 = (年支序 + 月 + 日 + 時支序) mod 6；餘數為 0 時取 6（初爻=1、二爻=2、三爻=3、四爻=4、五爻=5、上爻=6）"
+      changing_hexagram: "變卦：將本卦動爻所在的那一爻陰陽互換（陽爻變陰爻、陰爻變陽爻），其餘爻不變"
+      show_work: "須完整列出年、月、日、時的數字與每一步驟的計算過程，以便使用者核對"
+
+  hexagram_analysis:
+    name: "卦象分析規則"
+    description: "易經卦象分析的專業規則"
+    
+    focus_areas:
+      work: "官祿宮對應的卦象分析"
+      love: "夫妻宮對應的卦象分析"
+      health: "疾厄宮對應的卦象分析"
+      wealth: "財帛宮對應的卦象分析"
+      family: "父母宮對應的卦象分析"
+      children: "子女宮對應的卦象分析"
+      travel: "遷移宮對應的卦象分析"
+      friends: "奴僕宮對應的卦象分析"
+      property: "田宅宮對應的卦象分析"
+      happiness: "福德宮對應的卦象分析"
+      siblings: "兄弟宮對應的卦象分析"
+      self: "命宮對應的卦象分析"
+      
+    analysis_methods:
+      original_hexagram:
+        description: "本卦分析"
+        focus: "當前狀況和基礎"
+        
+      changing_hexagram:
+        description: "變卦分析"
+        focus: "發展趨勢和變化"
+        
+      changing_lines:
+        description: "變爻分析"
+        focus: "具體的指導和建議"
+        
+      comprehensive:
+        description: "綜合分析"
+        focus: "整體的智慧指導"
+
+  integration_with_zwdz:
+    name: "與紫微斗數的整合"
+    description: "紫微斗數與易經的整合分析規則；以下 star_hexagram_mapping、palace_hexagram_mapping、transformation_mapping 僅為解讀時的意象聯想，不用於起卦，起卦一律依 trigger_to_hexagram 的梅花易數年月日時起卦法計算"
+
+    method: "紫微斗數與易經的整合分析（解讀層面的意象聯想，非計算規則）"
+
+    star_hexagram_mapping:
+      "紫微": "乾卦 (領導力)"
+      "天機": "巽卦 (智慧)"
+      "太陽": "離卦 (光明)"
+      "武曲": "乾卦 (剛健)"
+      "天同": "兌卦 (和樂)"
+      "廉貞": "離卦 (文明)"
+      "天府": "坤卦 (包容)"
+      "太陰": "坎卦 (智慧)"
+      "貪狼": "震卦 (行動)"
+      "巨門": "坎卦 (深藏)"
+      "天相": "坤卦 (輔佐)"
+      "天梁": "艮卦 (穩重)"
+      
+    palace_hexagram_mapping:
+      "命宮": "乾卦 (自我)"
+      "兄弟宮": "坤卦 (合作)"
+      "夫妻宮": "離卦 (感情)"
+      "子女宮": "震卦 (創造)"
+      "財帛宮": "巽卦 (流動)"
+      "疾厄宮": "坎卦 (健康)"
+      "遷移宮": "艮卦 (變遷)"
+      "奴僕宮": "兌卦 (人際)"
+      "官祿宮": "乾卦 (事業)"
+      "田宅宮": "坤卦 (穩定)"
+      "福德宮": "離卦 (精神)"
+      "父母宮": "震卦 (根源)"
+      
+    transformation_mapping:
+      "化祿": "乾卦 (創造)"
+      "化權": "震卦 (行動)"
+      "化科": "巽卦 (智慧)"
+      "化忌": "坎卦 (挑戰)"
+
+  analysis_standards:
+    name: "分析標準"
+    description: "觸機易經占卜分析的專業標準"
+    
+    output_requirements:
+      hexagram_info: "完整的卦象資訊"
+      interpretation: "專業的卦象解讀"
+      iching_wisdom: "易經智慧指導"
+      action_advice: "具體可行的建議"
+      disclaimer: "適當的免責聲明"
+      
+    quality_control:
+      validation_rules:
+        - "卦象計算必須準確"
+        - "解讀必須深刻"
+        - "建議必須具體可行"
+        - "必須包含免責聲明"
+      error_handling:
+        - "自動檢測計算錯誤"
+        - "提供錯誤恢復機制"
+        - "記錄錯誤信息"
+
+  modern_application:
+    name: "現代應用"
+    description: "易經智慧在現代生活中的應用"
+    
+    life_guidance:
+      decision_making: "決策支持"
+      timing_advice: "時機建議"
+      relationship_advice: "人際關係"
+      career_guidance: "事業指導"
+      health_advice: "健康建議"
+      
+    wisdom_principles:
+      balance: "平衡原則"
+      harmony: "和諧原則"
+      change: "變化原則"
+      timing: "時機原則"
+      moderation: "中庸原則"
+      
+    practical_advice:
+      work_life: "工作生活平衡"
+      relationships: "人際關係處理"
+      personal_growth: "個人成長"
+      challenges: "挑戰應對"
+      opportunities: "機會把握"

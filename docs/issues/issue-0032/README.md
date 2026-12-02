@@ -72,11 +72,14 @@ scripts/
 ├── sync-skills.mjs                  # 可改：退役舊副本、建 link、清斷 link、索引跟著 link 讀
 ├── retired-agent-browser.json       # 保留：登記為 agent-browser 的已出貨版本
 ├── retired-web-reading.json         # 保留：登記為 web-reading 的已出貨版本
-├── skill-manifests/                 # 新增：其他技能歷來版本的 manifest（目錄名由實作決定）
+├── builtin-skill-manifests/         # 新增：每個內建技能歷來版本的 manifest（build-skill-manifests.mjs 從 git 歷史產生）
+├── build-skill-manifests.mjs        # 新增
+├── check-opencode-skill-loading.sh  # 新增：opencode 技能載入行為的守門
 ├── telenexus-memory.sh              # 新增
 ├── telenexus-scheduler.sh           # 新增
 └── install.sh                       # 可改：升級時整個換掉 skills/；衝突清單換成 bot 指引檔的新路徑
 skills/
+├── package.json                     # 新增：skills/ 底下的 .js 以 CommonJS 執行（見技術分析「實作發現」）
 ├── bmad-astrology-expert/           # 可改：Crape-Myrtle v4.1.0（不含 tests/）
 ├── create-ts-cli/                   # 新增：ts-cli-skill 52d1886 原樣
 ├── tao-of-opencode/                 # 刪除
@@ -85,6 +88,7 @@ skills/
 └── rag-skill/ skill-creator/ web-reading/   # 不可觸及
 src/tools/                           # 不可觸及：CLI 行為不變
 Dockerfile                           # 可改：production stage 複製兩個包裝命令
+.gitignore                           # 可改：放行 skills/**/data/
 docker-compose.yml、docker-compose.release.yml   # 可改：bot 指引檔的掛載來源，兩份同步
 .github/workflows/release.yml        # 可改：bundle 帶新的 bot 指引檔
 AGENTS.md                            # 可改：只給開發 agent，移除 tao 區塊
@@ -222,9 +226,11 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | 2026-12-02 | 規格修訂：內建技能改以 symlink 接上 /app/skills（TBD-3、TBD-6）、bot 指引檔獨立（TBD-1）、新增 create-ts-cli（TBD-4），規模由 Medium 改為 Large |
 | 2026-12-02 | 使用者核准修訂後的 SCN-001～SCN-010 |
 | 2026-12-02 | 規格措辭修訂：SCN-003 的例子由 kb-retriever 改為 stock-analysis。Task 1.2 比對確認 kb-retriever 是內建 rag-skill 在 7e60af6 的舊版，規則與結果判定不變 |
+| 2026-12-02 | 開始實作；Task 1.1～2.3 完成（483a811） |
+| 2026-12-02 | Task 3.1 實作發現兩個會讓 SCN-006 在部署失敗的問題：`.gitignore` 的 `data/` 擋掉 bmad 的 `assets/data/`；link 接上 `/app/skills` 後 bmad 的 CommonJS 腳本落在 `/app/package.json` 的 `type: module` 底下。以放行規則與 `skills/package.json` 修正，驗收不變 |
 
 ---
 **建立日期**: 2026-12-02  
 **分級**: Large  
 **風險**: Medium\
-**狀態**: 待實作
+**狀態**: 實作中

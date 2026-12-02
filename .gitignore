@@ -48,6 +48,8 @@ workspace/fiscal5eye/
 /.gemini/
 
 data/
+# 內建技能自帶的資料檔要出貨（issue 0032：bmad-astrology-expert 的 assets/data/）
+!skills/**/data/
 
 # Docker local dev override
 docker-compose.override.yml

@@ -181,8 +181,13 @@
 - 驗收編號：SCN-006（責任）、SCN-010（責任）
 - 完成判準：`diff -r --exclude=tests {Crape-Myrtle}/bmad-astrology-expert skills/bmad-astrology-expert` 與 `diff -r {ts-cli-skill 52d1886}/skills/create-ts-cli skills/create-ts-cli` 沒有輸出；`skills/` 底下沒有 `_wife_chart.js`、`tao-of-opencode`。映像內實跑屬 Task 5.1。
 - 驗證：內容搬移，無程式行為；以上述靜態比對作為等價證據。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 來源：Crape-Myrtle 在 tag `v4.1.0`（`098fb96`，工作樹乾淨，磁碟檔案與 `git ls-files` 相同），ts-cli-skill `52d1886`；兩者都以 `git ls-files` 複製，不帶未追蹤檔。
+  - 靜態比對：`diff -r --exclude=tests {Crape-Myrtle}/bmad-astrology-expert skills/bmad-astrology-expert`、`diff -r {ts-cli-skill}/skills/create-ts-cli skills/create-ts-cli` 都沒有輸出；`find skills -name _wife_chart.js -o -name tao-of-opencode` 0 筆。檔案權限與上游相同（`generate_chart.js` 100644、`resources/cli` 100755）。
+  - 公開 repo 檢查：Crape-Myrtle 是私有 repo，bmad 舊版已在本 repo 公開，使用者要求更新到最新版。掃描新內容（排除 `tests/`、`vendor/`）沒有人名、帳號、路徑、憑證；日期只有範本建立日與範例出生日 `1990年5月15日`；`_wife_chart.js` 的年份、日期在新內容裡 0 筆。
+  - 實作發現（詳見技術分析「實作發現」）：`.gitignore` 擋掉 bmad 的 `assets/data/`（暫存區只有 35/44 個檔）；link 接上 `/app/skills` 後 bmad 的 CommonJS 腳本會落在 `/app/package.json` 的 `type: module` 底下。新增 `tests/builtin-skills-content.test.ts` 先紅（`data/` 被擋、檔案未追蹤 2 支失敗；經由 symlink 執行 `generate_chart | render_chart_grid` 失敗於 `require is not defined in ES module scope`），加上 `!skills/**/data/` 與 `skills/package.json` 後 5 支全過，暫存區 44/44。
+  - `npm run test`：`# tests 1002`、`# pass 1002`、`# fail 0`。
 
 #### Task 3.2 — memory、scheduler 技能文件
 - 產出與範圍：`skills/memory/SKILL.md`、`skills/scheduler/SKILL.md` 改用包裝命令、補齊子命令、Moltbot 改成 TeleNexus。

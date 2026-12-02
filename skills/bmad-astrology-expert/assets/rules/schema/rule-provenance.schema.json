@@ -1,0 +1,93 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/raybird/Crape-Myrtle/schemas/rule-provenance.json",
+  "title": "BMAD Astrology rule provenance asset",
+  "description": "assets/rules/*.yaml 的格式定義。欄位語意見 docs/architecture/rule-provenance.md；由 tests/tools/validators/rule-provenance.py 驗證。",
+  "type": "object",
+  "required": ["rules_metadata", "rules"],
+  "properties": {
+    "rules_metadata": {
+      "type": "object",
+      "required": ["name", "version", "last_updated"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "last_updated": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/rule" }
+    }
+  },
+  "definitions": {
+    "rule": {
+      "type": "object",
+      "required": ["id", "name", "type", "tradition", "source", "verification", "scope", "requires", "rule", "on_missing_data", "conflicts_with"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$",
+          "description": "全域唯一。不同流派的同題規則使用不同 id，不以 tradition 區分同一 id。"
+        },
+        "name": { "type": "string" },
+        "type": {
+          "enum": ["calculation_reference", "interpretation", "pattern"],
+          "description": "calculation_reference：讀取引擎計算結果，或由命盤位置以固定公式確定性導出的事實，不含吉凶判斷；interpretation：解讀規則；pattern：格局判定。"
+        },
+        "tradition": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "流派識別字。project-default 為本專案採用的慣例（與 cubshuang 主盤引擎一致）。"
+        },
+        "source": { "$ref": "#/definitions/source" },
+        "verification": {
+          "enum": ["engine_tested", "literature_cited", "unattributed"],
+          "description": "engine_tested：由引擎計算並有獨立測試；literature_cited：有可查文獻；unattributed：未考證，只記錄其在專案中的出處。"
+        },
+        "scope": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["natal", "decadal", "annual", "minor", "monthly", "daily", "hourly"] }
+        },
+        "requires": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "description": "generate_chart.js 輸出的欄位路徑，依 docs/architecture/astrology-data-schema.json 解析；陣列元素以 [] 表示。"
+          }
+        },
+        "rule": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "判定條件與規則內容；內部結構不在本格式規範內。"
+        },
+        "on_missing_data": {
+          "enum": ["unverifiable"],
+          "description": "requires 欄位不存在或不可用時的行為。unverifiable：回報「無法由命盤資料驗證」，不得判定成立或不成立。目前只有此值；需要其他行為時先在 Agent 契約定義再新增。"
+        },
+        "conflicts_with": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "與本規則衝突或互為替代的其他 rule id。"
+        },
+        "notes": { "type": "string" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["kind", "reference"],
+      "properties": {
+        "kind": {
+          "enum": ["engine", "project_asset", "literature"],
+          "description": "engine：reference 為 scripts/ 下的計算程式、evidence 為 tests/ 下的獨立驗證測試（相對於 bmad-astrology-expert/，不可為絕對路徑或含 ..）；project_asset：reference 為 assets/data/<file>.yaml#<key.path>；literature：reference 為實際可查的文獻與章節。"
+        },
+        "reference": { "type": "string", "minLength": 1 },
+        "evidence": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

@@ -1,0 +1,523 @@
+# 星曜數據庫
+# 定義紫微斗數中所有星曜的屬性和特徵
+# 版本: 1.0.0
+# 創建日期: 2025-09-13
+
+data_metadata:
+  name: "星曜數據庫"
+  version: "1.0.0"
+  description: "紫微斗數星曜的完整數據庫，包含主星、輔星、煞星等"
+  author: "BMAD Astrology Framework"
+  created_date: "2025-09-13"
+  last_updated: "2025-09-13"
+  total_stars: 31  # 本檔案實際定義的星曜數（主星14＋輔星7＋煞星6＋四化星4）
+  categories: ["主星", "輔星", "煞星", "四化星", "流年星"]
+
+# 使用說明（重要）
+# 1. 本檔案僅供解讀 scripts/generate_chart.js 輸出的命盤 JSON 之用，星曜是否出現在
+#    某宮位、是否帶有四化，一律以 chart_data.palaceConfiguration[].{StarA,StarB,StarC,Star6}
+#    與 fourTransformations 為準，不得自行計算或臆測。
+# 2. 本檔案不提供廟旺陷。原有的 temple_positions / fall_positions / strength_levels 為簡化且
+#    不正確的表（例如將太陽與太陰的廟位都列為子午卯酉），已於 2026-09-25 移除。主盤 JSON
+#    （palaceConfiguration 等）不含廟旺陷；本命盤的廟旺陷一律讀取 chart_data.extended.starBrightness
+#    （僅涵蓋十四主星＋文昌、文曲、擎羊、陀羅、火星、鈴星共 20 顆星，格式為 {star, branch, brightness}），
+#    且僅在 extended._consistencyCheck.match === true 時可採用。extended 不可用時（--no-extended、
+#    extended 有 error，或一致性檢查為 false），依賴廟旺陷的判斷須標註「無法由命盤資料驗證」，
+#    不得宣稱成立，也不得以模型知識自行補值；左輔、右弼、祿存與雜曜等不在上述 20 顆星之列，
+#    無廟旺陷值可用。
+# 3. palace_ruler（星曜傳統所屬宮位）僅供參考：紫微斗數不同流派對同一顆星的所屬宮位
+#    看法不一（本檔案中即存在太陽／七殺同列父母宮、貪狼／破軍同列子女宮等不同流派並存
+#    的情形），不代表該星只會出現在該宮位，也不作為判斷命盤的依據。
+
+# 主星 (14顆)
+main_stars:
+  purple_star:
+    name: "紫微"
+    type: "主星"
+    category: "帝星"
+    element: "土"
+    yin_yang: "陰"
+    nature: "吉"
+    palace_ruler: "命宮"
+    description: "北斗第一星，為帝星，主貴氣、領導能力"
+    characteristics:
+      - "領導能力強"
+      - "貴氣十足"
+      - "性格穩重"
+      - "有管理才能"
+  heavenly_machine:
+    name: "天機"
+    type: "主星"
+    category: "智慧星"
+    element: "木"
+    yin_yang: "陰"
+    nature: "吉"
+    palace_ruler: "兄弟宮"
+    description: "北斗第二星，主智慧、機變、謀略"
+    characteristics:
+      - "智慧過人"
+      - "機變靈活"
+      - "善於謀略"
+      - "學習能力強"
+  sun:
+    name: "太陽"
+    type: "主星"
+    category: "父星"
+    element: "火"
+    yin_yang: "陽"
+    nature: "吉"
+    palace_ruler: "父母宮"
+    description: "中天第一星，主父、貴人、名聲"
+    characteristics:
+      - "光明磊落"
+      - "名聲顯赫"
+      - "貴人運佳"
+      - "父緣深厚"
+  military_curve:
+    name: "武曲"
+    type: "主星"
+    category: "財星"
+    element: "金"
+    yin_yang: "陰"
+    nature: "吉"
+    palace_ruler: "財帛宮"
+    description: "北斗第三星，主財富、武職、決斷"
+    characteristics:
+      - "財運亨通"
+      - "武職發達"
+      - "決斷力強"
+      - "執行力佳"
+  heavenly_union:
+    name: "天同"
+    type: "主星"
+    category: "福星"
+    element: "水"
+    yin_yang: "陽"
+    nature: "吉"
+    palace_ruler: "福德宮"
+    description: "北斗第四星，主福氣、享受、和諧"
+    characteristics:
+      - "福氣深厚"
+      - "享受生活"
+      - "性格和諧"
+      - "人緣佳"
+  pure_virtue:
+    name: "廉貞"
+    type: "主星"
+    category: "囚星"
+    element: "火"
+    yin_yang: "陰"
+    nature: "凶"
+    palace_ruler: "官祿宮"
+    description: "北斗第五星，主囚、變動、桃花"
+    characteristics:
+      - "性格多變"
+      - "桃花運旺"
+      - "易有變動"
+      - "感情複雜"
+  heavenly_mansion:
+    name: "天府"
+    type: "主星"
+    category: "庫星"
+    element: "土"
+    yin_yang: "陽"
+    nature: "吉"
+    palace_ruler: "田宅宮"
+    description: "南斗第一星，主庫、穩定、管理"
+    characteristics:
+      - "性格穩定"
+      - "管理能力強"
+      - "財庫豐厚"
+      - "保守謹慎"
+  moon:
+    name: "太陰"
+    type: "主星"
+    category: "母星"
+    element: "水"
+    yin_yang: "陰"
+    nature: "吉"
+    palace_ruler: "夫妻宮"
+    description: "中天第二星，主母、財富、女性"
+    characteristics:
+      - "母緣深厚"
+      - "財運佳"
+      - "女性緣好"
+      - "性格溫柔"
+  greedy_wolf:
+    name: "貪狼"
+    type: "主星"
+    category: "桃花星"
+    element: "水"
+    yin_yang: "陽"
+    nature: "凶"
+    palace_ruler: "子女宮"
+    description: "北斗第一星，主桃花、欲望、變化"
+    characteristics:
+      - "桃花運旺"
+      - "欲望強烈"
+      - "變化多端"
+      - "才藝出眾"
+  giant_gate:
+    name: "巨門"
+    type: "主星"
+    category: "暗星"
+    element: "水"
+    yin_yang: "陰"
+    nature: "凶"
+    palace_ruler: "奴僕宮"
+    description: "北斗第二星，主暗、口舌、是非"
+    characteristics:
+      - "口才佳"
+      - "易有是非"
+      - "性格多疑"
+      - "善於分析"
+  heavenly_phase:
+    name: "天相"
+    type: "主星"
+    category: "印星"
+    element: "水"
+    yin_yang: "陽"
+    nature: "吉"
+    palace_ruler: "疾厄宮"
+    description: "南斗第二星，主印、輔佐、服務"
+    characteristics:
+      - "輔佐能力強"
+      - "服務精神佳"
+      - "性格溫和"
+      - "人緣好"
+  heavenly_beam:
+    name: "天梁"
+    type: "主星"
+    category: "蔭星"
+    element: "土"
+    yin_yang: "陽"
+    nature: "吉"
+    palace_ruler: "遷移宮"
+    description: "南斗第三星，主蔭、長壽、智慧"
+    characteristics:
+      - "長壽之相"
+      - "智慧過人"
+      - "有長輩緣"
+      - "性格穩重"
+  seven_kill:
+    name: "七殺"
+    type: "主星"
+    category: "將星"
+    element: "金"
+    yin_yang: "陰"
+    nature: "凶"
+    palace_ruler: "父母宮"
+    description: "南斗第四星，主殺、變動、開創"
+    characteristics:
+      - "開創能力強"
+      - "變動性大"
+      - "性格剛烈"
+      - "執行力強"
+  broken_army:
+    name: "破軍"
+    type: "主星"
+    category: "耗星"
+    element: "水"
+    yin_yang: "陰"
+    nature: "凶"
+    palace_ruler: "子女宮"
+    description: "北斗第七星，主耗、破壞、重建"
+    characteristics:
+      - "破壞力強"
+      - "重建能力佳"
+      - "性格激烈"
+      - "變化多端"
+# 輔星 (重要)
+auxiliary_stars:
+  left_assistant:
+    name: "左輔"
+    type: "輔星"
+    category: "吉星"
+    element: "土"
+    yin_yang: "陽"
+    nature: "吉"
+    description: "左輔星，主輔佐、貴人、助力"
+    characteristics:
+      - "貴人運佳"
+      - "輔佐能力強"
+      - "人緣好"
+      - "助力多"
+
+  right_assistant:
+    name: "右弼"
+    type: "輔星"
+    category: "吉星"
+    element: "水"
+    yin_yang: "陰"
+    nature: "吉"
+    description: "右弼星，主輔佐、貴人、助力"
+    characteristics:
+      - "貴人運佳"
+      - "輔佐能力強"
+      - "人緣好"
+      - "助力多"
+
+  literary_prosperity:
+    name: "文昌"
+    type: "輔星"
+    category: "文星"
+    element: "金"
+    yin_yang: "陽"
+    nature: "吉"
+    description: "文昌星，主文才、學業、考試"
+    characteristics:
+      - "文才出眾"
+      - "學業佳"
+      - "考試運好"
+      - "名聲顯赫"
+
+  literary_curve:
+    name: "文曲"
+    type: "輔星"
+    category: "文星"
+    element: "水"
+    yin_yang: "陰"
+    nature: "吉"
+    description: "文曲星，主文才、學業、考試"
+    characteristics:
+      - "文才出眾"
+      - "學業佳"
+      - "考試運好"
+      - "名聲顯赫"
+
+  salary_storage:
+    name: "祿存"
+    type: "輔星"
+    category: "財星"
+    element: "土"
+    yin_yang: "陰"
+    nature: "吉"
+    description: "祿存星，主財祿、穩定、保守"
+    characteristics:
+      - "財運佳"
+      - "性格穩定"
+      - "保守謹慎"
+      - "積蓄能力強"
+
+  heavenly_noble:
+    name: "天魁"
+    type: "輔星"
+    category: "貴星"
+    element: "火"
+    yin_yang: "陽"
+    nature: "吉"
+    description: "天魁星，主貴人、助力、機遇"
+    characteristics:
+      - "貴人運佳"
+      - "機遇多"
+      - "助力強"
+      - "名聲好"
+
+  heavenly_axe:
+    name: "天鉞"
+    type: "輔星"
+    category: "貴星"
+    element: "火"
+    yin_yang: "陰"
+    nature: "吉"
+    description: "天鉞星，主貴人、助力、機遇"
+    characteristics:
+      - "貴人運佳"
+      - "機遇多"
+      - "助力強"
+      - "名聲好"
+
+# 煞星
+malefic_stars:
+  sheep_blade:
+    name: "擎羊"
+    type: "煞星"
+    category: "刑星"
+    element: "金"
+    yin_yang: "陽"
+    nature: "凶"
+    description: "擎羊星，主刑傷、阻礙、競爭"
+    characteristics:
+      - "易有刑傷"
+      - "阻礙多"
+      - "競爭激烈"
+      - "性格剛烈"
+
+  spiral_net:
+    name: "陀羅"
+    type: "煞星"
+    category: "刑星"
+    element: "金"
+    yin_yang: "陰"
+    nature: "凶"
+    description: "陀羅星，主拖延、阻礙、糾纏"
+    characteristics:
+      - "易有拖延"
+      - "阻礙多"
+      - "糾纏不清"
+      - "性格固執"
+
+  fire_star:
+    name: "火星"
+    type: "煞星"
+    category: "煞星"
+    element: "火"
+    yin_yang: "陽"
+    nature: "凶"
+    description: "火星，主急躁、衝突、意外"
+    characteristics:
+      - "性格急躁"
+      - "易有衝突"
+      - "意外多"
+      - "行動力強"
+
+  bell_star:
+    name: "鈴星"
+    type: "煞星"
+    category: "煞星"
+    element: "火"
+    yin_yang: "陰"
+    nature: "凶"
+    description: "鈴星，主急躁、衝突、意外"
+    characteristics:
+      - "性格急躁"
+      - "易有衝突"
+      - "意外多"
+      - "行動力強"
+
+  earth_void:
+    name: "地空"
+    type: "煞星"
+    category: "空星"
+    element: "火"
+    yin_yang: "陰"
+    nature: "凶"
+    description: "地空星，主空虛、損失、變動"
+    characteristics:
+      - "易有空虛感"
+      - "損失多"
+      - "變動大"
+      - "性格多變"
+
+  earth_robbery:
+    name: "地劫"
+    type: "煞星"
+    category: "劫星"
+    element: "火"
+    yin_yang: "陽"
+    nature: "凶"
+    description: "地劫星，主劫奪、損失、變動"
+    characteristics:
+      - "易有劫奪"
+      - "損失多"
+      - "變動大"
+      - "性格激烈"
+
+# 四化星
+four_transformations:
+  hua_lu:
+    name: "化祿"
+    type: "四化星"
+    category: "吉化"
+    element: "土"
+    yin_yang: "陽"
+    nature: "吉"
+    description: "化祿星，主財運、機遇、貴人"
+    characteristics:
+      - "財運佳"
+      - "機遇多"
+      - "貴人運好"
+      - "助力強"
+    transformation_rules:
+      "甲": "廉貞"
+      "乙": "天機"
+      "丙": "天同"
+      "丁": "太陰"
+      "戊": "貪狼"
+      "己": "武曲"
+      "庚": "太陽"
+      "辛": "巨門"
+      "壬": "天梁"
+      "癸": "破軍"
+
+  hua_quan:
+    name: "化權"
+    type: "四化星"
+    category: "吉化"
+    element: "木"
+    yin_yang: "陽"
+    nature: "吉"
+    description: "化權星，主權力、地位、領導"
+    characteristics:
+      - "權力強"
+      - "地位高"
+      - "領導能力佳"
+      - "影響力大"
+    transformation_rules:
+      "甲": "破軍"
+      "乙": "天梁"
+      "丙": "天機"
+      "丁": "天同"
+      "戊": "太陰"
+      "己": "貪狼"
+      "庚": "武曲"
+      "辛": "太陽"
+      "壬": "紫微"
+      "癸": "巨門"
+
+  hua_ke:
+    name: "化科"
+    type: "四化星"
+    category: "吉化"
+    element: "水"
+    yin_yang: "陽"
+    nature: "吉"
+    description: "化科星，主名聲、學業、考試"
+    characteristics:
+      - "名聲好"
+      - "學業佳"
+      - "考試運好"
+      - "文才出眾"
+    transformation_rules:
+      "甲": "武曲"
+      "乙": "紫微"
+      "丙": "文昌"
+      "丁": "天機"
+      "戊": "右弼"
+      "己": "天梁"
+      "庚": "太陰"
+      "辛": "文曲"
+      "壬": "左輔"
+      "癸": "太陰"
+
+  hua_ji:
+    name: "化忌"
+    type: "四化星"
+    category: "凶化"
+    element: "水"
+    yin_yang: "陰"
+    nature: "凶"
+    description: "化忌星，主阻礙、困難、挑戰"
+    characteristics:
+      - "阻礙多"
+      - "困難大"
+      - "挑戰強"
+      - "需要努力"
+    transformation_rules:
+      "甲": "太陽"
+      "乙": "太陰"
+      "丙": "廉貞"
+      "丁": "巨門"
+      "戊": "天機"
+      "己": "文曲"
+      "庚": "天同"
+      "辛": "文昌"
+      "壬": "武曲"
+      "癸": "貪狼"
+
+# 版本歷史
+version_history:
+  - version: "1.0.0"
+    date: "2025-09-13"
+    changes: "初始版本，包含完整的星曜數據庫"
+    author: "BMAD Astrology Framework"

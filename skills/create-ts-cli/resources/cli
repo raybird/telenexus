@@ -1,0 +1,21 @@
+#!/usr/bin/env -S pnpm tsx
+import { Command } from 'commander';
+import { hello } from './src/hello';
+
+async function main() {
+    const program = new Command()
+        .name('cli')
+        .description('My TypeScript CLI')
+        .version('0.0.1');
+
+    program
+        .command('hello')
+        .description('Say hello')
+        .action(async () => {
+            await hello();
+        });
+
+    await program.parseAsync(process.argv);
+}
+
+main().catch(console.error);

@@ -1,7 +1,7 @@
 template:
   name: "綜合占卜分析模板"
   version: "1.1.0"
-  description: "紫微斗數+易經綜合占卜分析（混合模式：現代解讀+傳統內容）"
+  description: "紫微斗數+易經綜合占卜分析（本地資料庫的現代解讀；不含卦辭、爻辭、彖傳、象傳等傳統原文）"
   category: "綜合占卜"
   created_date: "2025-09-14"
   updated_date: "2025-09-14"
@@ -10,34 +10,34 @@ template:
     - name: "natal_chart"
       type: "object"
       required: true
-      description: "用戶命盤"
+      description: "用戶命盤，必須是執行 scripts/generate_chart.js 所得的 JSON 輸出，AI 不得自行推算或估計命盤或農曆日期"
       fields:
-        - name: "birth_info"
+        - name: "basicInfo"
           type: "object"
-          description: "出生資訊"
-        - name: "palaces"
+          description: "基本資訊，含 solarDate、lunarDate（農曆日期，如「庚午年4月21日 未時」，閏月顯示為「閏4月」）、lifePalace（命宮干支）、bodyPalace（身宮干支）、elementalBureau（五行局）"
+        - name: "palaceConfiguration"
           type: "array"
-          description: "十二宮位配置"
-        - name: "stars"
-          type: "array"
-          description: "星曜配置"
-        - name: "transformations"
-          type: "array"
-          description: "四化飛星"
+          description: "十二宮位配置，12筆，index 對應地支子..亥；每筆含 MangA（宮干支）、MangB（宮名，如「【命宮】」）、MangC（身宮標記）、StarA（主星，含四化後綴如「太陽[祿]」）、StarB、StarC、Star6"
+        - name: "fourTransformations"
+          type: "object"
+          description: "四化飛星：L（化祿）、Q（化權）、K（化科）、J（化忌）"
+        - name: "majorCycles"
+          type: "object"
+          description: "大限資訊"
+        - name: "annualFortune"
+          type: "object"
+          description: "流年資訊"
     - name: "trigger_chart"
       type: "object"
       required: true
-      description: "觸機命盤"
+      description: "觸機命盤；以 natal_chart 的 palaceConfiguration 重新指派宮位名稱而成，星曜與四化沿用原命盤，AI 不得另行推算"
       fields:
-        - name: "palaces"
+        - name: "palaceConfiguration"
           type: "array"
-          description: "十二宮位配置"
-        - name: "stars"
-          type: "array"
-          description: "星曜配置"
-        - name: "transformations"
-          type: "array"
-          description: "四化飛星"
+          description: "十二宮位配置；MangB 為重新指派後的宮名，StarA/StarB/StarC/Star6 沿用原命盤 palaceConfiguration"
+        - name: "fourTransformations"
+          type: "object"
+          description: "四化飛星（L/Q/K/J），沿用原命盤"
     - name: "hexagram_info"
       type: "object"
       required: true
@@ -66,9 +66,9 @@ template:
   prompt: |
     你是一位專業的綜合占卜分析師，精通紫微斗數和易經64卦。請基於以下資訊進行綜合占卜分析：
     
-    **用戶命盤：** {{natal_chart}}
-    **觸機命盤：** {{trigger_chart}}
-    **易經卦象：** {{hexagram_info}}
+    **用戶命盤：** {{natal_chart}}（必須是執行 `scripts/generate_chart.js` 所得的 JSON 輸出，AI 不得自行推算或估計命盤或農曆日期）
+    **觸機命盤：** {{trigger_chart}}（以用戶命盤 palaceConfiguration 重新指派宮位名稱而成，星曜與四化沿用原命盤）
+    **易經卦象：** {{hexagram_info}}（依梅花易數年月日時起卦法計算所得，來源同上，不得由 AI 另行推算）
     **問題內容：** {{question}}
     **問題類型：** {{question_type}}
     
@@ -96,19 +96,15 @@ template:
     - 觸機盤的時機和趨勢
     - 觸機盤的行動指引
     
-    **易經分析要點（混合模式）：**
-    - 傳統內容：卦辭、爻辭、彖傳、象傳
-    - 現代解讀：基於數據庫的現代化解讀
+    **易經分析要點：**
+    - 現代解讀：基於本地資料庫的現代化解讀
     - 本卦的含義和啟示
     - 變卦的發展趨勢
     - 變爻的具體指導
     - 易經智慧的應用
-    
-    **混合模式要求：**
-    - 動態補充傳統易經內容
-    - 結合數據庫中的現代解讀
-    - 平衡傳統權威性和現代實用性
-    - 提供完整的易經智慧指導
+
+    **重要限制：**
+    本地資料不含卦辭、爻辭、彖傳、象傳、文言傳等原文；不得聲稱引用自資料庫，也不得自行補寫原文。如使用者需要原文，建議其查閱《周易》原典。
     
     **綜合整合要點：**
     - 三種分析的共同點和差異
@@ -119,7 +115,7 @@ template:
     **輸出格式：**
     1. 命盤分析摘要（基礎特質和優勢）
     2. 觸機分析摘要（當下狀況和趨勢）
-    3. 易經分析摘要（傳統內容+現代解讀+智慧啟示）
+    3. 易經分析摘要（現代解讀+智慧啟示，不含傳統原文）
     4. 綜合分析結果（統一的分析結論）
     5. 統一的行動建議（具體可行的建議）
     
@@ -155,6 +151,10 @@ template:
       format: "具體可行的綜合建議"
       
   validation:
+    - rule: "命盤資料必須來自 generate_chart.js"
+      description: "natal_chart 與由其衍生的 trigger_chart 必須是腳本輸出，AI 不得自行推算或估計"
+    - rule: "不得聲稱引用資料庫中不存在的傳統原文"
+      description: "本地資料不含卦辭、爻辭、彖傳、象傳、文言傳，AI 不得自行補寫或聲稱引用"
     - rule: "三種分析必須完整"
       description: "命盤、觸機、易經三種分析都必須完整"
     - rule: "綜合分析必須統一"
@@ -167,12 +167,17 @@ template:
   examples:
     - input:
         natal_chart:
-          birth_info:
-            year: 1990
-            month: 5
-            day: 15
+          basicInfo:
+            solarDate: "1990年5月15日"
+            lunarDate: "庚午年4月21日 未時"
+            lifePalace: "丙戌"
+            bodyPalace: "戊子"
+            elementalBureau: "土五局"
         trigger_chart:
-          palaces: ["命宮", "兄弟宮", "夫妻宮", "子女宮", "財帛宮", "疾厄宮", "遷移宮", "奴僕宮", "官祿宮", "田宅宮", "福德宮", "父母宮"]
+          palaceConfiguration:
+            - MangA: "戊子"
+              MangB: "【命宮】"
+              StarA: ["七殺"]
         hexagram_info:
           original_hexagram:
             number: 1

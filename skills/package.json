@@ -1,0 +1,5 @@
+{
+  "//": "內建技能的 .js 腳本以 CommonJS 執行：專案層的 link 指向 /app/skills，node 依真實路徑往上找 package.json，沒有這份就會落到 /app/package.json 的 type: module（issue 0032）。",
+  "private": true,
+  "type": "commonjs"
+}

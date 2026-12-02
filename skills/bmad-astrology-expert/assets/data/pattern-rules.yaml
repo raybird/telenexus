@@ -1,0 +1,433 @@
+# 格局規則數據檔案
+# 定義紫微斗數中的各種格局和規則
+# 版本: 1.0.0
+# 創建日期: 2025-09-13
+
+data_metadata:
+  name: "格局規則數據檔案"
+  version: "1.0.0"
+  description: "紫微斗數格局識別和規則定義"
+  author: "BMAD Astrology Framework"
+  created_date: "2025-09-13"
+  last_updated: "2025-09-13"
+  total_patterns: 17  # 本檔案實際定義的格局數（貴格5＋富格3＋貧格3＋賤格2＋特殊格4）
+  pattern_categories: ["貴格", "富格", "貧格", "賤格", "特殊格"]
+
+# 使用說明（重要）
+# 1. 格局是否成立須以 scripts/generate_chart.js 輸出的 chart_data.palaceConfiguration[]
+#    （StarA/StarB/StarC/Star6）與 fourTransformations 為準，不得自行計算或臆測星曜位置。
+# 2. 凡格局條件中含 strength（廟旺陷）者，一律讀取 chart_data.extended.starBrightness
+#    （{star, branch, brightness}，僅涵蓋十四主星＋文昌、文曲、擎羊、陀羅、火星、鈴星），
+#    且僅在 extended._consistencyCheck.match === true 時可採用其結果判定成立或不成立。
+#    extended 不可用時（--no-extended、有 error，或一致性檢查為 false），該格局才標註
+#    「無法由命盤資料驗證」，不得逕行判定成立或不成立。
+
+# 貴格 (高貴格局)
+noble_patterns:
+  emperor_ministers_celebration:
+    name: "君臣慶會格"
+    type: "貴格"
+    level: "上等"
+    description: "紫微、天府同宮或會照，有左輔、右弼、文昌、文曲等吉星"
+    conditions:
+      main_stars: ["紫微", "天府"]
+      auxiliary_stars: ["左輔", "右弼", "文昌", "文曲"]
+      required_count: 2
+    characteristics:
+      - "領導能力強"
+      - "事業有成"
+      - "貴氣十足"
+      - "管理才能佳"
+    interpretation: "此格主貴，有領導才能，事業發展順利，容易獲得高位"
+    significance: "高"
+
+  purple_mansion_same_palace:
+    name: "紫府同宮格"
+    type: "貴格"
+    level: "上等"
+    description: "紫微、天府同宮"
+    conditions:
+      main_stars: ["紫微", "天府"]
+      same_palace: true
+    characteristics:
+      - "性格穩重"
+      - "管理能力強"
+      - "貴氣十足"
+      - "保守謹慎"
+    interpretation: "此格主貴，性格穩重，有管理才能，適合從事管理工作"
+    significance: "高"
+
+  sun_moon_bright:
+    name: "日月並明格"
+    type: "貴格"
+    level: "上等"
+    description: "太陽、太陰在對宮或三合"
+    conditions:
+      main_stars: ["太陽", "太陰"]
+      relationship: ["對宮", "三合"]
+    characteristics:
+      - "智慧過人"
+      - "名聲顯赫"
+      - "貴人運佳"
+      - "才華出眾"
+    interpretation: "此格主貴，智慧過人，名聲顯赫，容易獲得貴人相助"
+    significance: "高"
+
+  machine_moon_same_beam:
+    name: "機月同梁格"
+    type: "貴格"
+    level: "中等"
+    description: "天機、太陰、天同、天梁會照"
+    conditions:
+      main_stars: ["天機", "太陰", "天同", "天梁"]
+      required_count: 3
+    characteristics:
+      - "適合公職"
+      - "穩定發展"
+      - "智慧過人"
+      - "人緣佳"
+    interpretation: "此格主貴，適合從事公職，穩定發展，智慧過人"
+    significance: "中"
+
+  three_auspicious_stars:
+    name: "三奇嘉會格"
+    type: "貴格"
+    level: "上等"
+    description: "化祿、化權、化科三奇星會照"
+    conditions:
+      four_transformations: ["化祿", "化權", "化科"]
+      required_count: 3
+    characteristics:
+      - "機遇多"
+      - "權力強"
+      - "名聲好"
+      - "成就大"
+    interpretation: "此格主貴，機遇多，權力強，名聲好，成就大"
+    significance: "高"
+
+# 富格 (富裕格局)
+wealth_patterns:
+  wealth_star_bright:
+    name: "財星得地格"
+    type: "富格"
+    level: "上等"
+    description: "武曲、天府在財帛宮廟旺"
+    conditions:
+      main_stars: ["武曲", "天府"]
+      palace: "財帛宮"
+      strength: ["廟", "旺"]
+    verification_note: "此格局的成立條件依賴廟旺陷，須讀取 extended.starBrightness 且一致性檢查通過才可判定成立；extended 不可用時標註「無法由命盤資料驗證」"
+    characteristics:
+      - "財運亨通"
+      - "理財能力強"
+      - "投資運佳"
+      - "財富累積"
+    interpretation: "此格主富，財運亨通，理財能力強，容易累積財富"
+    significance: "高"
+
+  salary_storage_bright:
+    name: "祿存得地格"
+    type: "富格"
+    level: "中等"
+    description: "祿存在財帛宮廟旺"
+    conditions:
+      auxiliary_stars: ["祿存"]
+      palace: "財帛宮"
+      strength: ["廟", "旺"]
+    verification_note: "祿存不在 extended.starBrightness 涵蓋的 20 顆星之列，無廟旺陷值可用，此格局恆須標註「無法由命盤資料驗證」，不得判定成立"
+    characteristics:
+      - "財運穩定"
+      - "積蓄能力強"
+      - "保守理財"
+      - "財富保值"
+    interpretation: "此格主富，財運穩定，積蓄能力強，保守理財"
+    significance: "中"
+
+  four_transformations_wealth:
+    name: "四化財星格"
+    type: "富格"
+    level: "中等"
+    description: "化祿在財帛宮或與財星會照"
+    conditions:
+      four_transformations: ["化祿"]
+      palace: "財帛宮"
+      or_stars: ["武曲", "天府", "祿存"]
+    characteristics:
+      - "財運佳"
+      - "機遇多"
+      - "投資運好"
+      - "財富增長"
+    interpretation: "此格主富，財運佳，機遇多，投資運好"
+    significance: "中"
+
+# 貧格 (貧困格局)
+poverty_patterns:
+  wealth_star_fall:
+    name: "財星失地格"
+    type: "貧格"
+    level: "下等"
+    description: "武曲、天府在財帛宮陷地"
+    conditions:
+      main_stars: ["武曲", "天府"]
+      palace: "財帛宮"
+      strength: ["陷"]
+    verification_note: "此格局的成立條件依賴廟旺陷，須讀取 extended.starBrightness 且一致性檢查通過才可判定成立；extended 不可用時標註「無法由命盤資料驗證」"
+    characteristics:
+      - "財運不佳"
+      - "理財困難"
+      - "投資失利"
+      - "財富流失"
+    interpretation: "此格主貧，財運不佳，理財困難，容易破財"
+    significance: "高"
+
+  four_transformations_poverty:
+    name: "四化破財格"
+    type: "貧格"
+    level: "下等"
+    description: "化忌在財帛宮或與財星會照"
+    conditions:
+      four_transformations: ["化忌"]
+      palace: "財帛宮"
+      or_stars: ["武曲", "天府", "祿存"]
+    characteristics:
+      - "財運不佳"
+      - "破財多"
+      - "投資失利"
+      - "財富損失"
+    interpretation: "此格主貧，財運不佳，破財多，投資失利"
+    significance: "高"
+
+  malefic_stars_wealth:
+    name: "煞星破財格"
+    type: "貧格"
+    level: "中等"
+    description: "煞星在財帛宮或與財星會照"
+    conditions:
+      malefic_stars: ["擎羊", "陀羅", "火星", "鈴星", "地空", "地劫"]
+      palace: "財帛宮"
+      or_stars: ["武曲", "天府", "祿存"]
+    characteristics:
+      - "財運不穩"
+      - "破財多"
+      - "投資風險大"
+      - "財富波動"
+    interpretation: "此格主貧，財運不穩，破財多，投資風險大"
+    significance: "中"
+
+# 賤格 (低賤格局)
+humble_patterns:
+  malefic_stars_life:
+    name: "煞星守命格"
+    type: "賤格"
+    level: "下等"
+    description: "煞星在命宮或與主星會照"
+    conditions:
+      malefic_stars: ["擎羊", "陀羅", "火星", "鈴星", "地空", "地劫"]
+      palace: "命宮"
+      or_main_stars: true
+    characteristics:
+      - "性格偏激"
+      - "運勢不佳"
+      - "阻礙多"
+      - "困難重重"
+    interpretation: "此格主賤，性格偏激，運勢不佳，阻礙多"
+    significance: "高"
+
+  four_transformations_humble:
+    name: "四化失地格"
+    type: "賤格"
+    level: "中等"
+    description: "化忌在命宮或與主星會照"
+    conditions:
+      four_transformations: ["化忌"]
+      palace: "命宮"
+      or_main_stars: true
+    characteristics:
+      - "運勢不佳"
+      - "阻礙多"
+      - "困難重重"
+      - "需要努力"
+    interpretation: "此格主賤，運勢不佳，阻礙多，困難重重"
+    significance: "中"
+
+# 特殊格 (特殊格局)
+special_patterns:
+  peach_blossom:
+    name: "桃花格"
+    type: "特殊格"
+    level: "中等"
+    description: "貪狼、廉貞、太陰等桃花星會照"
+    conditions:
+      main_stars: ["貪狼", "廉貞", "太陰"]
+      required_count: 2
+    characteristics:
+      - "桃花運旺"
+      - "感情豐富"
+      - "人緣佳"
+      - "魅力十足"
+    interpretation: "此格主桃花，桃花運旺，感情豐富，人緣佳"
+    significance: "中"
+
+  literary_talent:
+    name: "文才格"
+    type: "特殊格"
+    level: "中等"
+    description: "文昌、文曲會照或化科"
+    conditions:
+      auxiliary_stars: ["文昌", "文曲"]
+      or_four_transformations: ["化科"]
+    characteristics:
+      - "文才出眾"
+      - "學業佳"
+      - "考試運好"
+      - "名聲顯赫"
+    interpretation: "此格主文才，文才出眾，學業佳，考試運好"
+    significance: "中"
+
+  military_talent:
+    name: "武才格"
+    type: "特殊格"
+    level: "中等"
+    description: "武曲、七殺、破軍會照"
+    conditions:
+      main_stars: ["武曲", "七殺", "破軍"]
+      required_count: 2
+    characteristics:
+      - "武職發達"
+      - "決斷力強"
+      - "執行力佳"
+      - "開創能力強"
+    interpretation: "此格主武才，武職發達，決斷力強，執行力佳"
+    significance: "中"
+
+  longevity:
+    name: "長壽格"
+    type: "特殊格"
+    level: "中等"
+    description: "天梁、天同會照或化科"
+    conditions:
+      main_stars: ["天梁", "天同"]
+      or_four_transformations: ["化科"]
+    characteristics:
+      - "長壽之相"
+      - "健康佳"
+      - "福氣深厚"
+      - "晚年運佳"
+    interpretation: "此格主長壽，長壽之相，健康佳，福氣深厚"
+    significance: "中"
+
+# 格局識別規則
+pattern_recognition_rules:
+  # 基本規則
+  basic_rules:
+    - rule: "主星配置檢查"
+      description: "檢查主星是否滿足格局條件"
+      priority: 1
+      
+    - rule: "輔星配置檢查"
+      description: "檢查輔星是否滿足格局條件"
+      priority: 2
+      
+    - rule: "四化星檢查"
+      description: "檢查四化星是否滿足格局條件"
+      priority: 3
+      
+    - rule: "宮位關係檢查"
+      description: "檢查宮位關係是否滿足格局條件"
+      priority: 4
+
+  # 高級規則
+  advanced_rules:
+    - rule: "格局強度評估"
+      description: "評估格局的強度和影響力"
+      priority: 1
+      
+    - rule: "格局衝突檢查"
+      description: "檢查格局之間是否存在衝突"
+      priority: 2
+      
+    - rule: "格局組合分析"
+      description: "分析多個格局的組合效果"
+      priority: 3
+      
+    - rule: "格局時效性檢查"
+      description: "檢查格局的時效性和變化"
+      priority: 4
+
+# 格局解釋模板
+interpretation_templates:
+  noble_pattern:
+    template: |
+      此格為{{pattern_name}}，屬於{{type}}，等級為{{level}}。
+      
+      **格局特徵：**
+      {{#each characteristics}}
+      - {{this}}
+      {{/each}}
+      
+      **格局解釋：**
+      {{interpretation}}
+      
+      **人生影響：**
+      - 事業方面：{{career_impact}}
+      - 財運方面：{{wealth_impact}}
+      - 感情方面：{{relationship_impact}}
+      - 健康方面：{{health_impact}}
+      
+      **建議事項：**
+      {{#each recommendations}}
+      - {{this}}
+      {{/each}}
+
+  wealth_pattern:
+    template: |
+      此格為{{pattern_name}}，屬於{{type}}，等級為{{level}}。
+      
+      **格局特徵：**
+      {{#each characteristics}}
+      - {{this}}
+      {{/each}}
+      
+      **格局解釋：**
+      {{interpretation}}
+      
+      **財運分析：**
+      - 正財運：{{regular_wealth}}
+      - 偏財運：{{speculative_wealth}}
+      - 理財能力：{{financial_management}}
+      - 投資運勢：{{investment_luck}}
+      
+      **建議事項：**
+      {{#each recommendations}}
+      - {{this}}
+      {{/each}}
+
+  poverty_pattern:
+    template: |
+      此格為{{pattern_name}}，屬於{{type}}，等級為{{level}}。
+      
+      **格局特徵：**
+      {{#each characteristics}}
+      - {{this}}
+      {{/each}}
+      
+      **格局解釋：**
+      {{interpretation}}
+      
+      **注意事項：**
+      - 財運方面：{{wealth_warnings}}
+      - 投資方面：{{investment_warnings}}
+      - 理財方面：{{financial_warnings}}
+      - 生活方面：{{life_warnings}}
+      
+      **改善建議：**
+      {{#each improvement_suggestions}}
+      - {{this}}
+      {{/each}}
+
+# 版本歷史
+version_history:
+  - version: "1.0.0"
+    date: "2025-09-13"
+    changes: "初始版本，包含完整的格局規則定義"
+    author: "BMAD Astrology Framework"

@@ -1,0 +1,101 @@
+# 紫微斗數計算參考規則（Rule Provenance）
+# 本檔登錄「讀取引擎計算結果」的規則：數值一律取自 scripts/generate_chart.js 的輸出，
+# 解讀層不得查表或自行推導。格式定義：schema/rule-provenance.schema.json；
+# 設計說明：docs/architecture/rule-provenance.md。
+
+rules_metadata:
+  name: "紫微斗數計算參考規則"
+  version: "1.0.0"
+  last_updated: "2026-09-30"
+
+rules:
+  - id: ziwei.sihua.natal
+    name: "生年四化"
+    type: calculation_reference
+    tradition: project-default
+    source:
+      kind: engine
+      reference: scripts/cubshuang-engine.js
+      evidence: tests/engine-unit.js
+    verification: engine_tested
+    scope: [natal]
+    requires:
+      - fourTransformations.L
+      - fourTransformations.Q
+      - fourTransformations.K
+      - fourTransformations.J
+    rule:
+      statement: "生年四化由生年天干決定，取自引擎輸出，不得查表或自行推導。"
+      read_from:
+        化祿: fourTransformations.L
+        化權: fourTransformations.Q
+        化科: fourTransformations.K
+        化忌: fourTransformations.J
+    on_missing_data: unverifiable
+    conflicts_with: []
+    notes: "各年干對應的四化星以 cubshuang 引擎為準，tests/engine-unit.js 以傳統安星規則獨立實作逐一比對十天干。"
+
+  - id: ziwei.star.lucun
+    name: "祿存安星"
+    type: calculation_reference
+    tradition: project-default
+    source:
+      kind: engine
+      reference: scripts/cubshuang-engine.js
+      evidence: tests/engine-unit.js
+    verification: engine_tested
+    scope: [natal]
+    requires:
+      - palaceConfiguration[].Star6
+      - palaceConfiguration[].MangA
+    rule:
+      statement: "祿存位置由生年天干決定，取自引擎輸出，不得查表或自行推導。"
+      read_from: "含「祿存」的 palaceConfiguration[].Star6 所在宮位；宮位地支取 MangA 第二字"
+    on_missing_data: unverifiable
+    conflicts_with: []
+    notes: "tests/engine-unit.js 以傳統安星規則獨立實作逐一比對十天干的祿存位置。祿存不在 extended.starBrightness 涵蓋範圍內，沒有廟旺陷值。"
+
+  - id: ziwei.brightness.usage
+    name: "星曜廟旺陷的讀取與停判"
+    type: calculation_reference
+    tradition: project-default
+    source:
+      kind: engine
+      reference: scripts/iztro-extensions.js
+      evidence: tests/p0-regressions.js
+    verification: engine_tested
+    scope: [natal]
+    requires:
+      - extended.starBrightness[].star
+      - extended.starBrightness[].branch
+      - extended.starBrightness[].brightness
+      - extended._consistencyCheck.match
+    rule:
+      statement: "廟旺陷只讀取 extended.starBrightness，且僅在 extended._consistencyCheck.match 為 true 時採用。"
+      gate: "extended._consistencyCheck.match === true"
+      covered_stars: [紫微, 天機, 太陽, 武曲, 天同, 廉貞, 天府, 太陰, 貪狼, 巨門, 天相, 天梁, 七殺, 破軍, 文昌, 文曲, 擎羊, 陀羅, 火星, 鈴星]
+      values: [廟, 旺, 得, 利, 平, 不, 陷]
+      uncovered: "不在 covered_stars 內的星（左輔、右弼、祿存與雜曜）沒有廟旺陷值，不得以模型知識補值。"
+    on_missing_data: unverifiable
+    conflicts_with: []
+    notes: "廟旺陷由 vendored iztro 計算，屬補充資料，不覆寫主盤。tests/p0-regressions.js 驗證星曜位置與主盤一致、值域與兩個已知樣本；不是以傳統廟旺表獨立驗證每一格。--no-extended、extended.error 或一致性檢查為 false 時視為資料不可用。"
+
+  - id: ziwei.palace.sanfang-sizheng
+    name: "三方四正"
+    type: calculation_reference
+    tradition: project-default
+    source:
+      kind: project_asset
+      reference: assets/data/palace-interaction-rules.yaml#three_harmony_analysis.calculation_rules
+    verification: unattributed
+    scope: [natal]
+    requires:
+      - palaceConfiguration[].MangA
+      - palaceConfiguration[].MangB
+    rule:
+      statement: "以本宮地支序號 i（子=0、丑=1……亥=11）推導：三方為 i+4 與 i+8（模 12），對宮為 i+6（模 12）；四正為本宮、三方與對宮。"
+      branch_from: "palaceConfiguration[] 的索引即地支序號，與 MangA 第二字一致"
+      palace_name_from: palaceConfiguration[].MangB
+    on_missing_data: unverifiable
+    conflicts_with: []
+    notes: "三方公式取自 source 條目；對宮 i+6 取自同檔 opposite_palace_analysis.calculation_rules。四組三方（命、財帛、官祿；兄弟、疾厄、田宅；夫妻、遷移、福德；子女、奴僕、父母）由 tests/tools/validators/palace-relations-consistency.py 以實盤比對各資產。奴僕宮即輸出 MangB 中的交友宮。"

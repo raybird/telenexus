@@ -1,0 +1,58 @@
+# 紫微斗數格局規則（Rule Provenance）
+# 格局條件取自 assets/data/pattern-rules.yaml 的對應條目，本檔登錄其來源、所需命盤欄位與
+# 資料不足時的行為。格式定義：schema/rule-provenance.schema.json；
+# 設計說明：docs/architecture/rule-provenance.md。
+
+rules_metadata:
+  name: "紫微斗數格局規則"
+  version: "1.0.0"
+  last_updated: "2026-09-30"
+
+rules:
+  - id: ziwei.pattern.zifu-tonggong
+    name: "紫府同宮格"
+    type: pattern
+    tradition: project-default
+    source:
+      kind: project_asset
+      reference: assets/data/pattern-rules.yaml#noble_patterns.purple_mansion_same_palace
+    verification: unattributed
+    scope: [natal]
+    requires:
+      - palaceConfiguration[].StarA
+      - palaceConfiguration[].MangB
+    rule:
+      statement: "紫微與天府同在一宮的 palaceConfiguration[].StarA 即成立；比對星名時去除「[祿]」等四化標記。"
+      all_of:
+        - 紫微 在某宮 StarA
+        - 天府 在同一宮 StarA
+    on_missing_data: unverifiable
+    conflicts_with: []
+    notes: "只需主盤欄位即可完整判定。"
+
+  - id: ziwei.pattern.caixing-dedi
+    name: "財星得地格"
+    type: pattern
+    tradition: project-default
+    source:
+      kind: project_asset
+      reference: assets/data/pattern-rules.yaml#wealth_patterns.wealth_star_bright
+    verification: unattributed
+    scope: [natal]
+    requires:
+      - palaceConfiguration[].StarA
+      - palaceConfiguration[].MangB
+      - extended.starBrightness[].star
+      - extended.starBrightness[].branch
+      - extended.starBrightness[].brightness
+      - extended._consistencyCheck.match
+    rule:
+      statement: "武曲、天府在財帛宮且廟旺；廟旺陷依 ziwei.brightness.usage 讀取。"
+      conditions:
+        stars: [武曲, 天府]
+        palace: 財帛宮
+        brightness: [廟, 旺]
+      open_question: "來源條目未說明武曲與天府須同時入財帛宮或任一即可；判定時須寫明採用的解讀，不得當作唯一結論。"
+    on_missing_data: unverifiable
+    conflicts_with: []
+    notes: "extended 不可用（--no-extended、extended.error 或一致性檢查為 false）時，回報「無法由命盤資料驗證」，不得判定成立或不成立。"
