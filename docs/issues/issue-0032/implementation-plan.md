@@ -84,8 +84,15 @@
 - 驗收編號：SCN-001（支援）、風險證據
 - 完成判準：以 v2.41.0 映像執行通過（opencode 版本與分支映像相同）；把 link 改成指向不存在的位置時，檢查失敗並指出缺少的技能。命令與輸出記入證據。
 - 驗證：本 Task 本身是對外部行為的觀測式守門。反向自檢：opencode 不再跟隨 symlink 時，被 link 的技能不會出現在清單，檢查會紅。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`scripts/check-opencode-skill-loading.sh <映像>`。暫存目錄造出三種情況，`--network none`、以目前 UID 執行，容器內只輸出「名稱、描述、位置」三欄（不經 pipe 傳整份 JSON，L-11）。不改產品程式。
+  - 綠燈：`bash scripts/check-opencode-skill-loading.sh ghcr.io/raybird/telenexus:v2.41.0` exit 0，三項都是 ✓（symlink 指向唯讀目錄時載入、斷 link 被略過且 opencode exit 0、同名時專案層優先於全域層）。v2.41.0 與本分支的 Dockerfile 都釘 `opencode-ai@1.18.34`。
+  - 反向自檢 1（判準確實分得出失敗）：暫時把 `linked-skill` 的 link 改成指向 `/builtin/not-there`，exit 1，`✗ 專案層 symlink 指向唯讀目錄時載入（linked-skill）`，並列出實際載入的技能（沒有 linked-skill）。
+  - 反向自檢 2：暫時拿掉專案層的 `shadowed-skill`，exit 1，`✗ 同名時專案層優先於全域層`，清單顯示它改由 `/h/.config/opencode/skills/` 載入。兩次修改都已還原（`cmp` 與原檔相同）。
+  - 單迴圈理由：本 Task 只觀測外部工具的行為，沒有本 repo 的程式邏輯可另做單元層。
+  - 重構：腳本只有一個檢查流程，code-simplify 檢查後沒有實質改善（no-op）。`bash -n` 通過；本機沒有 shellcheck。
+  - 不在 `npm run test` 內：需要 Docker 與映像，Task 5.1 會在分支映像再跑一次；Task 5.2 在 CLAUDE.md 的 Common Commands 登記。
 
 #### Task 1.2 — 歷來版本的 manifest
 - 產出與範圍：從 git 為 technical-analysis 決定 1 列出的每個技能、每個歷史版本產生 manifest（同 `retired-*.json` 的形狀），放 `scripts/` 底下的同一個目錄；既有的兩個 JSON 不動。產生方式可重跑（腳本或記入證據的命令）。
