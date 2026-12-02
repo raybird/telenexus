@@ -28,7 +28,7 @@ GitHub：[#32](https://github.com/raybird/telenexus/issues/32)
 
 ## 現況
 
-**現行 review**: review-03f3a72.md
+**現行 review**: review-dac5f64.md
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
@@ -232,16 +232,17 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 ## Timeline
 
 | 日期 | 異動 |
+| 2026-12-02 | 獨立審查 review-03f3a72 判 PASS；使用者對 S1～S4 與 NICE TO HAVE 的結論記於 TBD-8～TBD-14，選了修正的項目修完後送增量覆審 |
+| 2026-12-02 | 增量覆審 review-dac5f64 判 PASS |
 |------|------|
 | 2026-12-02 | 建立 GitHub #32 與本 issue 文件；使用者核准 SCN-001～SCN-007 |
 | 2026-12-02 | 規格修訂：內建技能改以 symlink 接上 /app/skills（TBD-3、TBD-6）、bot 指引檔獨立（TBD-1）、新增 create-ts-cli（TBD-4），規模由 Medium 改為 Large |
 | 2026-12-02 | 使用者核准修訂後的 SCN-001～SCN-010 |
 | 2026-12-02 | 規格措辭修訂：SCN-003 的例子由 kb-retriever 改為 stock-analysis。Task 1.2 比對確認 kb-retriever 是內建 rag-skill 在 7e60af6 的舊版，規則與結果判定不變 |
-| 2026-12-02 | 獨立審查 review-03f3a72 判 PASS；使用者對 S1～S4 與 NICE TO HAVE 的結論記於 TBD-8～TBD-14，選了修正的項目修完後送增量覆審 |
 | 2026-12-02 | Task 3.1 實作發現兩個會讓 SCN-006 在部署失敗的問題：`.gitignore` 的 `data/` 擋掉 bmad 的 `assets/data/`；link 接上 `/app/skills` 後 bmad 的 CommonJS 腳本落在 `/app/package.json` 的 `type: module` 底下。以放行規則與 `skills/package.json` 修正，驗收不變 |
 
 ---
 **建立日期**: 2026-12-02  
 **分級**: Large  
 **風險**: Medium\
-**狀態**: 審查中
+**狀態**: 審查通過（review-dac5f64）
