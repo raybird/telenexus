@@ -291,7 +291,7 @@ function assertRetiredOnce(f: ReturnType<typeof legacyFixture>) {
   assert.deepEqual(f.leftovers(), [], '沒有留下暫存目錄');
 }
 
-const FALSE_ALARM = /有自訂內容|備份已存在|未套用|取代|未處理/;
+const FALSE_ALARM = /有自訂內容|已存在|未套用|取代|未處理|無法自動遷移/;
 
 test('AC-1 B 讀到舊版之後、判斷之前，A 換上新版：B 不誤報，安靜結束', () => {
   const f = legacyFixture();

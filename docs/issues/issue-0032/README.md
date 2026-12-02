@@ -214,7 +214,7 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | TBD-4 | ts-cli-skill 怎麼收錄 | 已解決：2026-12-02 使用者選「照原樣收進」 | SCN-010 |
 | TBD-5 | 修訂後的 SCN-001～SCN-010 等待使用者核准 | 已解決：2026-12-02 使用者回答「核准」 | 全部 |
 | TBD-6 | 內建技能用 skills.paths 還是 symlink 接上 | 已解決：2026-12-02 使用者回答「改用 symlink」；代價是從主機看 workspace 會有指向容器路徑的 link、內建技能移除後要清斷 link，見 technical-analysis 決定 1 方案 D | SCN-001、SCN-003、SCN-004 |
-| TBD-7 | 分支以什麼方式併入 main | 待確認：manifest 的版本 id 是本分支的提交 SHA，squash 或 rebase 合併後要在 main 重跑 `node scripts/build-skill-manifests.mjs` 並提交，fast-forward 或 merge commit 不用；合併時由使用者決定 | SCN-002（合併後 `tests/skill-builtin-links.test.ts` 的 manifest 一致性測試會失敗） |
+| TBD-7 | 分支以什麼方式併入 main | 待確認：manifest 的版本 id 是本分支的提交 SHA，squash 或 rebase 合併後要在 main 重跑 `node scripts/build-skill-manifests.mjs` 並提交，fast-forward 或 merge commit 不用；合併時由使用者決定；2026-12-02 使用者回答先不合併 | SCN-002（合併後 `tests/skill-builtin-links.test.ts` 的 manifest 一致性測試會失敗） |
 | TBD-8 | review-03f3a72 S1：兩個服務同時同步時，改名到既有備份得到 EISDIR 而誤報「未處理」 | 已解決：2026-12-02 使用者選修正；改名失敗時改以原處現況判斷，補一支掛勾測試 | SCN-001、SCN-002 |
 | TBD-9 | review-03f3a72 S2：升級刪掉整個 `skills/` 會讓執行中容器看到空的 `/app/skills`；刪除前沒確認是部署目錄 | 已解決：2026-12-02 使用者選「只清空內容＋檢查部署目錄」；保留目錄、清空內容再解壓，`docker-compose.yml` 不含 TeleNexus 映像時中止 | SCN-009 |
 | TBD-10 | review-03f3a72 S3：來源路徑經過 symlink 或內建技能含 symlink 時不建 link、沒有訊息 | 已解決：2026-12-02 使用者選修正；建 link 只看來源有沒有該技能，目前版本以真實路徑掃描 | SCN-001 |
@@ -222,6 +222,8 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | TBD-12 | review-03f3a72 N1、N2、N4、N6：死檔、重複分支、CLAUDE.md 措辭、全新安裝只有靜態證據 | 已解決：2026-12-02 使用者選修正；刪除 `scripts/retired-agent-browser.json`、備份已存在併入 `keep()`、CLAUDE.md 改寫、安裝器測試補全新安裝實跑 | SCN-008 |
 | TBD-13 | review-03f3a72 N3：`npm run skills:harvest` 把內建 link 列成「略過：symlink」 | 不影響本次交付：2026-12-02 使用者未選修正。追蹤：無，只是輸出多幾行，判定正確（技術分析決定 1 已記此現象） | 無 |
 | TBD-14 | review-03f3a72 N5：`!skills/**/data/` 會讓日後收進的技能的 `data/` 被追蹤 | 不影響本次交付：2026-12-02 使用者未選修正。追蹤：無，收進技能時本來就要逐檔檢查公開 repo 的內容（本次 Task 3.1 即如此），`git status` 會列出新檔 | 無 |
+| TBD-15 | review-dac5f64 N-a：web-reading 升級測試的誤報樣式比對不到改寫後的「備份 {路徑} 已存在」 | 已解決：2026-12-02 使用者選修正；樣式改為比對「已存在」並加上「無法自動遷移」 | SCN-001、SCN-002 |
+| TBD-16 | review-dac5f64 N-b：`install.sh` 只認 `ghcr.io/raybird/telenexus`，改用其他映像來源的部署升級會中止 | 已解決：2026-12-02 使用者選「補充中止訊息」；檢查不放寬，訊息寫明部署檔沒有更動，以及可先把 `skills/` 移走再升級 | SCN-009 |
 
 ## Gate 豁免紀錄
 
@@ -245,4 +247,4 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 **建立日期**: 2026-12-02  
 **分級**: Large  
 **風險**: Medium\
-**狀態**: 審查通過（review-dac5f64）
+**狀態**: 審查中

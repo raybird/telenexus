@@ -312,6 +312,12 @@
 - 文件：`docs/installation.md` 的升級一項改寫為清空內容、目錄保留、部署目錄檢查。
 - 交付檢查：`npm run test` `# tests 1017`、`# pass 1017`、`# fail 0`，測試檔 111 個；`npm run lint` exit 0；`npm run test:installer` 通過；`build-skill-manifests.mjs --check` 一致。
 
+### 審查後修正（review-dac5f64，2026-12-02）
+
+- N-a（TBD-15）：`tests/skill-web-reading-upgrade.test.ts` 的 `FALSE_ALARM` 改為 `/有自訂內容|已存在|未套用|取代|未處理|無法自動遷移/`。變異檢查：把「備份已存在」改成不看另一個服務、訊息只寫「備份 {路徑} 已存在」，「檢查備份之前」那支失敗；舊樣式比對「備份已存在」，對不上這句。
+- N-b（TBD-16）：`scripts/install.sh` 部署目錄檢查的中止訊息寫明部署檔沒有更動，以及改用其他映像來源時可先把 `skills/` 移走再升級；檢查條件不變。
+- 交付檢查：`npm run test` `# tests 1017`、`# pass 1017`、`# fail 0`；`npm run lint` exit 0；`npm run test:installer` 通過。
+
 ## 測試策略
 
 | 驗收 | 層級 | 方式 |

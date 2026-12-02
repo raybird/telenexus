@@ -146,7 +146,7 @@ step "解壓部署檔案..."
 # 先確認這裡是 TeleNexus 部署、bundle 裡有 skills/，才動手。
 if $FORCE && [[ -e skills || -L skills ]]; then
   grep -q 'ghcr.io/raybird/telenexus' docker-compose.yml 2>/dev/null \
-    || abort "目前目錄的 docker-compose.yml 不是 TeleNexus 部署，不更新 skills/：$(pwd)"
+    || abort "目前目錄的 docker-compose.yml 沒有 ghcr.io/raybird/telenexus 映像，看起來不是 TeleNexus 部署，部署檔都沒有更動：$(pwd)。若這是改用其他映像來源的部署，先把 skills/ 移到別處再升級（skills/ 屬 release，會由 bundle 重新放上）"
   # grep 不加 -q：提早結束會讓 tar 收到 SIGPIPE，在 pipefail 下被當成失敗。
   tar -tzf "$TMP_BUNDLE" | grep '^[^/]*/skills/' > /dev/null || abort "bundle 裡沒有 skills/，不更新部署檔: ${BUNDLE_URL}"
   if [[ -L skills ]]; then
