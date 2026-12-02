@@ -1,0 +1,23 @@
+{
+  "name": "create-ts-cli",
+  "retired": false,
+  "versions": [
+    {
+      "id": "ae7ad8c",
+      "sourceCommit": "ae7ad8ca33a64d86591706f9b0a4e6741225ba32",
+      "directories": [
+        "resources",
+        "resources/src"
+      ],
+      "files": {
+        "resources/.gitignore": "d035179f5f3fcd91603ba21b97a5782a8fe762d69460cc078c60a25da1c3afc6",
+        "resources/cli": "1a7b612af5b59a558f513e2860a437dde65796def7eb57cc7521aff4ebac85b8",
+        "resources/package.json": "309e6d02ba57f48ebfd314b7497da870f4309f92a5dbfd68087a47d9a41fe1d3",
+        "resources/pnpm-lock.yaml": "329ba6d55411826fd0cfce61d90db737b8318702c34b819693de831f58aaaf38",
+        "resources/README.md": "59bff1901f1c6d4833a757988cfab47a74df68d8c009810a3e5125a6be467b01",
+        "resources/src/hello.ts": "49201ea07ef98774578ed9a0b2ec1eebbfc83011aced36b246806947dff7bd7c",
+        "SKILL.md": "812fb73f65a6356adfd5e58d31de32752695068fca00318bbdfe1cbe5c7c60e3"
+      }
+    }
+  ]
+}

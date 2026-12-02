@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -361,5 +362,46 @@ test('SCN-004 技能索引列出專案層的每個技能（含 symlink 接上的
     assert.match(agents, /\.opencode\/skills\/alpha\/SKILL\.md/);
   } finally {
     f.close();
+  }
+});
+
+// issue 0032 Task 3.4：出貨的 manifest 要涵蓋目前 skills/ 的內容。以 repo 實際的 skills/ 與 manifest 驗證：
+// 部署裡有與目前出貨版本完全相同的實體副本（例如有人把 link 換成複製），以 manifest 的版本 id 退役並換成 link。
+const repoSkills = resolve('skills');
+const repoManifests = resolve('scripts/builtin-skill-manifests');
+const shallow = spawnSync('git', ['rev-parse', '--is-shallow-repository'], { encoding: 'utf8' }).stdout.trim() === 'true';
+
+test('Task 3.4 manifest 與 git 歷史一致（改了 skills/ 底下的技能要重跑 build-skill-manifests 並提交）', { skip: shallow && '淺複製沒有完整歷史' }, () => {
+  const result = spawnSync(process.execPath, ['scripts/build-skill-manifests.mjs', '--check'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('SCN-002 專案層有與目前出貨版本完全相同的實體副本：以 manifest 的版本 id 退役並換成 link', () => {
+  const root = mkdtempSync(join(tmpdir(), 'issue32-current-'));
+  try {
+    const project = join(root, 'workspace', '.opencode', 'skills');
+    mkdirSync(project, { recursive: true });
+    const names = readdirSync(repoSkills, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(join(repoSkills, entry.name, 'SKILL.md')))
+      .map((entry) => entry.name);
+    assert.ok(names.length >= 7, `skills/ 底下的技能太少：${names.join(', ')}`);
+    for (const name of names) cpSync(join(repoSkills, name), join(project, name), { recursive: true });
+    const result = spawnSync(process.execPath, [syncScript], {
+      env: { ...process.env, BUILTIN_SKILLS_DIR: repoSkills, OPENCODE_SKILLS_DIRS: project, APP_PROJECT_DIR: root },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stdout + result.stderr, /取代|未處理|無法自動遷移/);
+    const retired = readdirSync(join(root, 'workspace', '.opencode', 'retired-skills')).sort();
+    const expected = names
+      .map((name) => {
+        const manifest = JSON.parse(readFileSync(join(repoManifests, `${name}.json`), 'utf8')) as { versions: Array<{ id: string }> };
+        return `${name}-${manifest.versions.at(-1)!.id}`;
+      })
+      .sort();
+    assert.deepEqual(retired, expected);
+    for (const name of names) assert.equal(linkTarget(join(project, name)), join(repoSkills, name));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

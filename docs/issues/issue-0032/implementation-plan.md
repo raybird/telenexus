@@ -221,8 +221,11 @@
 - 驗收編號：SCN-002（支援）
 - 完成判準：Task 1.3 補一個案例：專案層有與新版完全相同的實體副本時被退役並換成 link，先紅後綠。
 - 驗證：沿用同步測試。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：重跑 `node scripts/build-skill-manifests.mjs`。新增版本：`bmad-astrology-expert` `ae7ad8c`、`memory` `d5b5169`、`scheduler` `d5b5169`；新增 `create-ts-cli.json`（`ae7ad8c`）；`tao-of-opencode.json` 改為 `retired: true`。
+  - 紅轉綠：`tests/skill-builtin-links.test.ts` 新增兩支，重跑前都失敗：`build-skill-manifests.mjs --check` 一致性（列出 5 個要更新的檔，淺複製時略過）；以 repo 實際的 `skills/` 與 manifest，把每個技能複製成專案層的實體目錄，預期以 manifest 最新版本的 id 退役（不是 `{name}-current`）並換成 link、沒有保留警告（重跑前 `create-ts-cli.json` 不存在而失敗）。重跑後 `# tests 15`、`# pass 15`。
+  - 合併限制：manifest 的版本 id 是本分支的提交（`ae7ad8c`、`d5b5169`）。以 squash 或 rebase 合併時這些提交不在主線歷史裡，合併後要重跑 `build-skill-manifests.mjs` 並提交；保留提交的合併方式（fast-forward 或 merge commit）不受影響。一致性測試會在合併後抓到不符。
 
 ### Phase 4 — bot 指引檔與安裝器
 
