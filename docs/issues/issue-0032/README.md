@@ -28,7 +28,7 @@ GitHub：[#32](https://github.com/raybird/telenexus/issues/32)
 
 ## 現況
 
-**現行 review**: review-dac5f64.md
+**現行 review**: review-4e2cc5a.md
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
@@ -242,9 +242,10 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | 2026-12-02 | Task 3.1 實作發現兩個會讓 SCN-006 在部署失敗的問題：`.gitignore` 的 `data/` 擋掉 bmad 的 `assets/data/`；link 接上 `/app/skills` 後 bmad 的 CommonJS 腳本落在 `/app/package.json` 的 `type: module` 底下。以放行規則與 `skills/package.json` 修正，驗收不變 |
 | 2026-12-02 | 獨立審查 review-03f3a72 判 PASS；使用者對 S1～S4 與 NICE TO HAVE 的結論記於 TBD-8～TBD-14，選了修正的項目修完後送增量覆審 |
 | 2026-12-02 | 增量覆審 review-dac5f64 判 PASS |
+| 2026-12-02 | 使用者對 review-dac5f64 的 N-a、N-b 選修正（TBD-15、TBD-16），第二次增量覆審 review-4e2cc5a 判 PASS |
 
 ---
 **建立日期**: 2026-12-02  
 **分級**: Large  
 **風險**: Medium\
-**狀態**: 審查中
+**狀態**: 已完成
