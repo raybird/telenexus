@@ -19,7 +19,7 @@
 同日在正式部署的 agent-runner（cwd `/app/workspace`）執行 `opencode debug skill`，共載入 21 個技能：
 
 - `tao-of-opencode/references/superpowers/` 底下 11 份 SKILL.md 都被當成獨立技能（掃描是遞迴的）。
-- 內建技能在 workspace 與全域各有一份，生效的是 workspace 那份；workspace 的 `rag-skill` 目錄被改名成 `kb-retriever` 後，全域的 `rag-skill` 也一起載入。
+- 內建技能在 workspace 與全域各有一份，生效的是 workspace 那份；workspace 的 `rag-skill` 目錄是名稱為 `kb-retriever` 的舊版（與 `7e60af6` 相同），全域的 `rag-skill` 因此也一起載入。
 - 部署目錄的 `skills/`（掛成 `/app/skills`）還留著 v2.31 前就退役的 `agent-browser`：`install.sh --upgrade` 用 `tar -x` 覆蓋，不會刪除 bundle 裡已經沒有的目錄。現在 `sync-skills.mjs` 特別跳過它，所以沒有被載入。
 
 ## 決定 1：內建技能的位置

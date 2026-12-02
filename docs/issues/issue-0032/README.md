@@ -20,7 +20,7 @@ GitHub：[#32](https://github.com/raybird/telenexus/issues/32)
 包裝命令照 `telenexus-moli-fetch` 的做法：Dockerfile 複製到 `/usr/local/bin`，內容先 `cd "${APP_PROJECT_DIR:-/app}"` 再 `exec node dist/tools/{memory,scheduler}-cli.js "$@"`。兩個 CLI 靠 `DB_PATH`／`DB_DIR` 找資料庫，沒設定時退回 cwd 下的 `moltbot.db`（`src/utils/paths.ts`），所以先 `cd`。
 
 **不在範圍內**：
-- `rag-skill`、`skill-creator`、`web-reading` 的內容。正式部署把 workspace 的 `rag-skill` 改名成 `kb-retriever`，屬於部署端客製，必須保留。
+- `rag-skill`、`skill-creator`、`web-reading` 的內容。（正式部署 workspace 的 `rag-skill` 名稱是 `kb-retriever`：2026-12-02 比對確認它與 repo 早期出貨的 `7e60af6` 完全相同，是當時內建技能的舊名，不是部署端客製，依 SCN-002 會被退役並換成 link。）
 - 部署端的其他現象：`skill-linker` 的 SKILL.md 沒有 frontmatter、全域層 `fiscal5eye` 的 symlink 指向未持久化的路徑。
 - 改寫 git 歷史來移除 `_wife_chart.js`（repo 是公開的，舊提交裡仍查得到）。
 - 改寫 `create-ts-cli` 的上游內容。
@@ -124,7 +124,7 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
     Given 某個同步目標裡有與內建技能同名、但與它每個已出貨版本都不同的實體目錄，或指向 /app/skills 以外的 symlink，或目錄內含 symlink，或 retired-skills 裡已有同名備份
     When 同步執行
     Then 該項目原封不動，專案層不為它建 link，記錄一行警告，寫明技能名稱、它取代了內建版本，以及要人工比對的內建路徑
-    And 其他技能照常處理；與內建技能不同名的技能（例如部署端改名的 kb-retriever、bot 自建的技能）不受影響、不印訊息
+    And 其他技能照常處理；與內建技能不同名的技能（例如部署端自行安裝的 stock-analysis、bot 自建的技能）不受影響、不印訊息
 
   @SCN-004
   Scenario: 技能索引與退役技能
@@ -195,7 +195,7 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 - **風險等級與理由**：Medium。symlink 載入、斷 link 被略過與優先順序已實測確認；剩下的未知是移轉與安裝器在真實部署資料上的結果。出錯會影響使用者部署，但退役有備份、`skills/` 屬於 release 擁有，可以重跑升級回復，不到 High。
 - **首要驗證**：主要實作前，先把 technical-analysis 的實測（symlink 載入、斷 link 略過、專案層優先）寫成可重跑的測試（分支映像上執行），並照正式部署 workspace 技能目錄與 `skills/` 的樣態合成移轉用的 fixture（不提交部署的實際內容），為 SCN-002～SCN-004 取得紅燈。
 - **選擇理由**：最大風險在既有資料的樣態，照正式部署的樣態合成的 fixture 能在測試裡重現，真實複本留到最後的實地驗證；opencode 行為測試則守住整個方案依賴的外部行為，opencode 釘版升級時會先壞在這裡。
-- **完成證據**：opencode 行為測試在分支映像通過，把 link 改成指向不存在的位置時該技能從清單消失、測試失敗；移轉 fixture 在現行程式上紅、改完後綠；最後以複本實地跑一次升級加同步，`opencode debug skill` 的清單與預期完全相同（內建經由 link 載入，`kb-retriever`、`stock-analysis` 等保留，沒有 tao、superpowers、agent-browser）。
+- **完成證據**：opencode 行為測試在分支映像通過，把 link 改成指向不存在的位置時該技能從清單消失、測試失敗；移轉 fixture 在現行程式上紅、改完後綠；最後以複本實地跑一次升級加同步，`opencode debug skill` 的清單與預期完全相同（內建經由 link 載入，`stock-analysis`、`memoria-memory-sync` 等保留，沒有 tao、superpowers、agent-browser）。
 
 ## 待確認事項
 
@@ -221,6 +221,7 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | 2026-12-02 | 建立 GitHub #32 與本 issue 文件；使用者核准 SCN-001～SCN-007 |
 | 2026-12-02 | 規格修訂：內建技能改以 symlink 接上 /app/skills（TBD-3、TBD-6）、bot 指引檔獨立（TBD-1）、新增 create-ts-cli（TBD-4），規模由 Medium 改為 Large |
 | 2026-12-02 | 使用者核准修訂後的 SCN-001～SCN-010 |
+| 2026-12-02 | 規格措辭修訂：SCN-003 的例子由 kb-retriever 改為 stock-analysis。Task 1.2 比對確認 kb-retriever 是內建 rag-skill 在 7e60af6 的舊版，規則與結果判定不變 |
 
 ---
 **建立日期**: 2026-12-02  

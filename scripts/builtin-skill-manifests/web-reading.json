@@ -1,0 +1,29 @@
+{
+  "name": "web-reading",
+  "versions": [
+    {
+      "id": "718cc8b",
+      "sourceCommit": "718cc8b5c8ebfdcde51f70d3867f940dc5ed42e3",
+      "directories": [],
+      "files": {
+        "SKILL.md": "03821d8d10abfb032b28abe8cb1127c93d80618a49ae49f6e434fbe70b9c1ed3"
+      }
+    },
+    {
+      "id": "f26c5a2",
+      "sourceCommit": "f26c5a2b7fc3be7b134edd83f6c5c3ea92b4b367",
+      "directories": [],
+      "files": {
+        "SKILL.md": "df626bc9bb6d1d267f6f096484cbc87b688ca362c2eacd5dbe4227f1228217f7"
+      }
+    },
+    {
+      "id": "859331a",
+      "sourceCommit": "859331a8e5c46f5b108972a32d6afdfa76d329b5",
+      "directories": [],
+      "files": {
+        "SKILL.md": "25594abe3d62fe7eb0054146253559271a5d343e23fb11620b1cb3afdae57699"
+      }
+    }
+  ]
+}

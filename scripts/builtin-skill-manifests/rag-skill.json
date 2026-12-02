@@ -1,0 +1,37 @@
+{
+  "name": "rag-skill",
+  "versions": [
+    {
+      "id": "7e60af6",
+      "sourceCommit": "7e60af62658c87a0e3c89fcfc85b390f03a668bd",
+      "directories": [
+        "references",
+        "scripts"
+      ],
+      "files": {
+        "README.md": "70406f24300ac6826b0842ca3545cb00bc27fca02b0d1631eeb2ee3a68ae9556",
+        "references/excel_analysis.md": "4e7b34ab903df29a143a698b5989e3b0ba3706dc890fdf201d7cac92f1a671a8",
+        "references/excel_reading.md": "51e062a985458d304676e99ec5b8e93e1dc1484231070138c5b8b252486317c5",
+        "references/pdf_reading.md": "5fff46adc81c623bb483244439a45d1858617fee9d94b557e8fd11917edc3581",
+        "scripts/convert_pdf_to_images.py": "5c150cb8b8b4e555060a0ca74a25090ec74c19d1daa4a682c3b4bcf9adcd899e",
+        "SKILL.md": "d18004cf371b6b36bebdd8d039f4e7701d9488a58a8586a8b37b12818970a284"
+      }
+    },
+    {
+      "id": "b953477",
+      "sourceCommit": "b9534778f6cd8f1afacf96829b3bb4f378fc336f",
+      "directories": [
+        "references",
+        "scripts"
+      ],
+      "files": {
+        "README.md": "70406f24300ac6826b0842ca3545cb00bc27fca02b0d1631eeb2ee3a68ae9556",
+        "references/excel_analysis.md": "4e7b34ab903df29a143a698b5989e3b0ba3706dc890fdf201d7cac92f1a671a8",
+        "references/excel_reading.md": "51e062a985458d304676e99ec5b8e93e1dc1484231070138c5b8b252486317c5",
+        "references/pdf_reading.md": "5fff46adc81c623bb483244439a45d1858617fee9d94b557e8fd11917edc3581",
+        "scripts/convert_pdf_to_images.py": "5c150cb8b8b4e555060a0ca74a25090ec74c19d1daa4a682c3b4bcf9adcd899e",
+        "SKILL.md": "925f4247add64ce05f6099a23fb4006f358f7bab8e1d6908c781ad1b69d5219a"
+      }
+    }
+  ]
+}

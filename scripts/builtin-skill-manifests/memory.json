@@ -1,0 +1,13 @@
+{
+  "name": "memory",
+  "versions": [
+    {
+      "id": "f07deef",
+      "sourceCommit": "f07deef2d722bb2c09ec3737e5836ee8d99f31d3",
+      "directories": [],
+      "files": {
+        "SKILL.md": "edc02987ed12830dd5fde450e24d95019e51e5ff6d5fc87c7e72c03cad2fdc6c"
+      }
+    }
+  ]
+}

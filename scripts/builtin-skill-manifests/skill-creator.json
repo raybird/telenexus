@@ -1,0 +1,21 @@
+{
+  "name": "skill-creator",
+  "versions": [
+    {
+      "id": "aac9704",
+      "sourceCommit": "aac97048e513b6cbcde9a9db07259918d4550654",
+      "directories": [
+        "references",
+        "scripts"
+      ],
+      "files": {
+        "references/output-patterns.md": "d6027800b9d8c26589edba85b42901a41ac36d753b4e9cebc7f4cbb03cdcf0a4",
+        "references/workflows.md": "8f6f2cfe34c093d834eab1470347e0febc3d19f0fa4b3e229c14d11f123c3dc0",
+        "scripts/init_skill.py": "37fa8d7f96c0b6c70d5efd2b82e4fb604c852069f1a451e00dd248cb937e4128",
+        "scripts/package_skill.py": "575e0eb84dfbc9960e7d2c20cf5422aeac3e31610063fae16dd2bccf21b7af62",
+        "scripts/quick_validate.py": "7e90613552621f71b32737041b5f561040d49748096c2336208ed4c55fe9ca3b",
+        "SKILL.md": "638968db48866fcc2196cfe4111bba061228db45de2eff45b2e5ae6a8c86d06b"
+      }
+    }
+  ]
+}

@@ -100,8 +100,14 @@
 - 驗收編號：SCN-002（支援）
 - 完成判準：每份 manifest 的檔案雜湊與 `git show {commit}:{path} | sha256sum` 一致（抽查方式記入證據）；內容相同的版本只留一份；`agent-browser` 的 `718cc8b` 與既有 `04f5f2d` manifest 比對後決定是否另登記，結果記入證據。
 - 驗證：資料產出，無可執行行為；以抽查比對作為等價證據。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`scripts/build-skill-manifests.mjs`（`--check` 只比對不寫檔）與 `scripts/builtin-skill-manifests/{name}.json`（8 個技能，共 44 KB）。技能清單取自 git 歷史裡出現過的 `skills/*/`；每個版本以 `git ls-tree -r -t` 列檔、`git cat-file blob` 算 SHA-256；同內容只留最早的版本；遇到 symlink 或子模組拋錯。既有的兩個 `retired-*.json` 不動。
+  - 產生結果：`agent-browser` 04f5f2d；`bmad-astrology-expert` a0e3bd3；`memory` f07deef；`rag-skill` 7e60af6、b953477；`scheduler` f07deef、0cb3ffe、b556791；`skill-creator` aac9704；`tao-of-opencode` 4da6406；`web-reading` 718cc8b、f26c5a2、859331a。`node scripts/build-skill-manifests.mjs --check` exit 0。
+  - 獨立抽查（`git show {commit}:{path} | sha256sum`，不走腳本的取檔路徑）：`b556791` scheduler/SKILL.md、`a0e3bd3` bmad/scripts/cubshuang-engine.js、`4da6406` tao/references/superpowers/brainstorming/scripts/server.cjs、`7e60af6` rag-skill/SKILL.md，四項都相同。
+  - 與既有 manifest 比對：`agent-browser` 04f5f2d 的檔案集合、雜湊、目錄與 `retired-agent-browser.json` 相同（只有鍵的順序不同）；`718cc8b` 是刪除它的提交，沒有內容，不另登記。`web-reading` 718cc8b 與 `retired-web-reading.json` 相同。
+  - 以正式部署唯讀比對（預覽 Task 5.1）：workspace 的 bmad、memory、scheduler、skill-creator、tao、web-reading 各自相同於某個版本；`rag-skill` 相同於 `7e60af6`（技能名稱是當時的 `kb-retriever`，不是部署端客製，已更正 README）；部署 `skills/` 的 8 個目錄（含殘留的 agent-browser、tao）也都相同於某個版本；`skill-linker`、`stock-analysis` 不是內建技能。
+  - 重構：code-simplify 檢查後沒有實質改善（no-op）。
 
 #### Task 1.3 — 移轉 fixture 與紅燈
 - 產出與範圍：`tests/` 下新的同步測試（標 SCN-001～SCN-004），以暫存目錄合成部署樣態：未改過的舊副本（取自 repo 歷史版本）、改過的同名目錄、指向別處的 link、目錄內含 symlink、bot 自建技能、部署 `skills/` 殘留的 `tao-of-opencode`／`agent-browser`、指向內建目錄但目標已不存在的 link、retired-skills 已有同名備份。子程序執行 `scripts/sync-skills.mjs`。不提交正式部署的實際內容。
@@ -212,7 +218,7 @@
 
 #### Task 5.1 — 分支映像與部署複本的實地驗證
 - 產出與範圍：完成證據（去敏）。分支映像，`--network none`、假的 `TELEGRAM_TOKEN`、資料與 workspace 在暫存目錄，不碰正式部署。
-  1. 以正式部署的 `skills/`、`workspace/.opencode/skills` 複本（不含 `.env`、`data/`）模擬升級後的部署目錄，在容器內執行同步，cwd 為 `/app/workspace` 跑 `opencode debug skill`：內建經由 link 載入，`kb-retriever`、`stock-analysis`、`memoria-memory-sync` 保留，沒有 tao、superpowers、agent-browser。再同步一次沒有變動。對照組：同一份複本在 v2.41.0 映像上的清單（21 個）。
+  1. 以正式部署的 `skills/`、`workspace/.opencode/skills` 複本（不含 `.env`、`data/`）模擬升級後的部署目錄，在容器內執行同步，cwd 為 `/app/workspace` 跑 `opencode debug skill`：內建經由 link 載入（`rag-skill` 的舊版 `kb-retriever` 退役後改由 link 載入 `rag-skill`），`stock-analysis`、`memoria-memory-sync`、`skill-linker` 保留，沒有 tao、superpowers、agent-browser。再同步一次沒有變動。對照組：同一份複本在 v2.41.0 映像上的清單（21 個）。
   2. cwd 為 `/app/workspace` 執行 `telenexus-memory stats`、`telenexus-scheduler list`，exit 0，讀暫存 `DB_PATH` 的資料庫。
   3. 在 `/app/skills/bmad-astrology-expert` 執行 `node scripts/generate_chart.js --year 1980 --month 12 --day 28 --hour 午 --gender male | node scripts/render_chart_grid.js`，exit 0、輸出方盤；`create-ts-cli` 出現在第 1 項的清單。
   4. 以 Task 1.1 的守門在分支映像再跑一次。
@@ -249,7 +255,7 @@ Phase 5 第 1 項是觀測式驗收。反向自檢：移轉沒生效時，專案
 
 - [ ] opencode 行為測試在分支映像通過
 - [ ] 既有兩個測試檔的每處改寫都有原斷言、新斷言與理由
-- [ ] 部署端客製技能（`kb-retriever` 等）在實地驗證中原封不動
+- [ ] 部署端自行安裝的技能（`stock-analysis`、`skill-linker`、`memoria-memory-sync`）在實地驗證中原封不動
 - [ ] `_wife_chart.js` 不在 `skills/`，也不在任何會被載入的位置（退到 `retired-skills/` 備份裡是預期結果）
 - [ ] 證據檔已去敏（本機絕對路徑、Telegram ID、token、完整容器 ID），fixture 不含部署的私人內容
 - [ ] 常青文件已更新，不宣稱正式部署已套用
