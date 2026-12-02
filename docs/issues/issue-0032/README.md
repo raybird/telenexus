@@ -214,7 +214,7 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | TBD-4 | ts-cli-skill 怎麼收錄 | 已解決：2026-12-02 使用者選「照原樣收進」 | SCN-010 |
 | TBD-5 | 修訂後的 SCN-001～SCN-010 等待使用者核准 | 已解決：2026-12-02 使用者回答「核准」 | 全部 |
 | TBD-6 | 內建技能用 skills.paths 還是 symlink 接上 | 已解決：2026-12-02 使用者回答「改用 symlink」；代價是從主機看 workspace 會有指向容器路徑的 link、內建技能移除後要清斷 link，見 technical-analysis 決定 1 方案 D | SCN-001、SCN-003、SCN-004 |
-| TBD-7 | 分支以什麼方式併入 main | 待確認：manifest 的版本 id 是本分支的提交 SHA，squash 或 rebase 合併後要在 main 重跑 `node scripts/build-skill-manifests.mjs` 並提交，fast-forward 或 merge commit 不用；合併時由使用者決定；2026-12-02 使用者回答先不合併 | SCN-002（合併後 `tests/skill-builtin-links.test.ts` 的 manifest 一致性測試會失敗） |
+| TBD-7 | 分支以什麼方式併入 main | 已解決：2026-12-02 使用者選 fast-forward（「使用 ff 併入」），提交 SHA 不變，manifest 不用重產；合併後 `build-skill-manifests.mjs --check` 一致 | SCN-002 |
 | TBD-8 | review-03f3a72 S1：兩個服務同時同步時，改名到既有備份得到 EISDIR 而誤報「未處理」 | 已解決：2026-12-02 使用者選修正；改名失敗時改以原處現況判斷，補一支掛勾測試 | SCN-001、SCN-002 |
 | TBD-9 | review-03f3a72 S2：升級刪掉整個 `skills/` 會讓執行中容器看到空的 `/app/skills`；刪除前沒確認是部署目錄 | 已解決：2026-12-02 使用者選「只清空內容＋檢查部署目錄」；保留目錄、清空內容再解壓，`docker-compose.yml` 不含 TeleNexus 映像時中止 | SCN-009 |
 | TBD-10 | review-03f3a72 S3：來源路徑經過 symlink 或內建技能含 symlink 時不建 link、沒有訊息 | 已解決：2026-12-02 使用者選修正；建 link 只看來源有沒有該技能，目前版本以真實路徑掃描 | SCN-001 |
@@ -243,9 +243,10 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | 2026-12-02 | 獨立審查 review-03f3a72 判 PASS；使用者對 S1～S4 與 NICE TO HAVE 的結論記於 TBD-8～TBD-14，選了修正的項目修完後送增量覆審 |
 | 2026-12-02 | 增量覆審 review-dac5f64 判 PASS |
 | 2026-12-02 | 使用者對 review-dac5f64 的 N-a、N-b 選修正（TBD-15、TBD-16），第二次增量覆審 review-4e2cc5a 判 PASS |
+| 2026-12-02 | 以 fast-forward 併入 main（8e4659d），尚未推送；發版與升級正式部署另行決定 |
 
 ---
 **建立日期**: 2026-12-02  
 **分級**: Large  
 **風險**: Medium\
-**狀態**: 審查通過（review-4e2cc5a）
+**狀態**: 已完成
