@@ -195,8 +195,11 @@
 - 驗收編號：SCN-005（支援）
 - 完成判準：`grep -rn "dist/tools\|Moltbot" skills/memory skills/scheduler` 沒有結果；兩份列出的子命令與 `src/tools/memory-cli.ts`、`src/tools/scheduler-cli.ts` 的 `.command(` 定義逐一相符（比對清單記入證據）。
 - 驗證：純文件；以靜態檢查作為等價證據。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`skills/memory/SKILL.md` 改用 `telenexus-memory`，補上 `summaries`、`tag`（`--impact` 必填，取自 `requiredOption`）；`skills/scheduler/SKILL.md` 改用 `telenexus-scheduler`，補上 `reload`、`health`；兩份的 description 改成中文、拿掉 Moltbot。`src/tools/memory-cli.ts` 的 program description 仍寫 Moltbot，`src/tools/` 不在可改範圍，留著。
+  - 靜態檢查：`grep -rn "dist/tools\|Moltbot" skills/memory skills/scheduler` 沒有結果。子命令比對：memory 文件 `clear forget search stats summaries tag` ＝ `memory-cli.ts` 的 `.command(` 定義；scheduler 文件 `add health list reload remove update` ＝ `scheduler-cli.ts`。
+  - 守門：`tests/builtin-skills-content.test.ts` 新增兩支，比對文件裡 `telenexus-{skill} <子命令>` 與 CLI 的 `.command(` 定義，並禁止 `dist/tools`、`Moltbot`；換回舊版 memory 文件時失敗，新版通過。
 
 #### Task 3.3 — 包裝命令與 Dockerfile
 - 產出與範圍：`scripts/telenexus-memory.sh`、`scripts/telenexus-scheduler.sh`；Dockerfile production stage 複製到 `/usr/local/bin/`；`tests/docker/` 的靜態守門（兩個包裝命令都被複製、內容先 `cd` 到 `${APP_PROJECT_DIR:-/app}` 再 `exec node dist/tools/…`）。
@@ -204,8 +207,13 @@
 - 驗收編號：SCN-005（責任）
 - 完成判準：靜態守門先紅後綠；主機上 `npm run build` 後，以 `APP_PROJECT_DIR` 指到 repo、cwd 在暫存目錄執行兩個包裝命令的 `--help`，exit 0。映像內實跑屬 Task 5.1。
 - 驗證：靜態守門是外迴圈的替代（映像實跑在 Task 5.1），主機實跑是底層行為。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`scripts/telenexus-memory.sh`、`scripts/telenexus-scheduler.sh`（`/bin/sh`，`cd "${APP_PROJECT_DIR:-/app}"` 後 `exec node dist/tools/{name}-cli.js "$@"`，git mode 100755）；Dockerfile 在 base stage 緊接 `telenexus-moli-fetch` 之後複製到 `/usr/local/bin/`。放 base stage 而非計畫寫的 production stage：production 是 `FROM base`，與 `telenexus-moli-fetch` 同處；dev stage 沒有 `dist/`，本來就無法執行這兩個 CLI（CLAUDE.md 已載明）。
+  - 紅轉綠：`tests/docker/telenexus-cli-wrappers.test.ts` 4 支（每個包裝命令：Dockerfile 複製與 git mode；以假的 `dist/tools/*.js` 驗 cwd 切到 `APP_PROJECT_DIR`、含空白／引號／`$HOME` 的參數原樣傳遞、結束碼傳回），先 4 支失敗，實作後全過。
+  - 變異檢查：拿掉 `cd` → 失敗；`"$@"` 改成 `$*` → 失敗；拿掉 `exec` 仍通過（結束碼照樣傳回，`exec` 只省一個 shell 行程，不另設測試）。
+  - 主機實跑：`npm run build` 後，cwd 在暫存目錄、`APP_PROJECT_DIR` 指向 repo，`telenexus-memory --help`、`telenexus-scheduler --help` 都 exit 0。
+  - `npm run test`：`# tests 1008`、`# pass 1008`、`# fail 0`，測試檔 110 個；`npm run lint` 通過。
 
 #### Task 3.4 — 新內容的 manifest
 - 產出與範圍：以 Task 1.2 的方式為本次定案的 `bmad-astrology-expert`、`memory`、`scheduler`、`create-ts-cli` 產生 manifest 並登記。

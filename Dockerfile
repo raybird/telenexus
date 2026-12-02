@@ -75,6 +75,9 @@ RUN curl -fL --retry 2 -o /tmp/moli.tar.gz \
   && tar -xzf /tmp/moli.tar.gz -C /opt/telenexus/moli \
   && rm /tmp/moli.tar.gz
 COPY scripts/moli-fetch.sh /usr/local/bin/telenexus-moli-fetch
+# 2026-12-02：記憶與排程 CLI 的包裝命令，技能文件只用它們，任何 cwd 都能執行（issue 0032）。
+COPY scripts/telenexus-memory.sh /usr/local/bin/telenexus-memory
+COPY scripts/telenexus-scheduler.sh /usr/local/bin/telenexus-scheduler
 # 2026-11-17：模型面板按需開 Cloudflare Quick Tunnel（issue 0030），只有 tunnel-manager 服務會執行它。
 RUN curl -fL --retry 2 -o /tmp/cloudflared \
       https://github.com/cloudflare/cloudflared/releases/download/2026.11.0/cloudflared-linux-amd64 \
