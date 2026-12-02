@@ -115,8 +115,12 @@
 - 驗收編號：SCN-001～SCN-004（支援）
 - 完成判準：在現行 `sync-skills.mjs` 上執行，退役、建 link、清斷 link、索引列出 link 技能的案例失敗，失敗原因是目標行為缺失（不是語法或缺檔）；本來就成立的案例（例如客製目錄不被覆蓋）記下為何已綠。
 - 驗證：外迴圈與內迴圈同層，單迴圈合併（理由見測試策略）。期望的 link 目標與備份目錄名寫字面值，不在測試裡用同一段程式重算。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`tests/skill-builtin-links.test.ts`（12 支，標 SCN-001～SCN-004）。以 `BUILTIN_SKILL_MANIFESTS_DIR` 提供測試自己的 manifest（技能 alpha 一個舊版、已退役的 ghost），檔案雜湊是 `sha256sum` 另外算出的字面值；期望的 link 目標與備份目錄名（`alpha-a1a1a1a`、`ghost-g1g1g1g`）都寫字面值。不含正式部署的內容。
+  - 為支援退役名稱，`scripts/build-skill-manifests.mjs` 多輸出 `retired`（HEAD 的 `skills/` 已沒有該技能），重新產生後只有 `agent-browser` 是 `true`。
+  - 紅燈：`npx tsx --test tests/skill-builtin-links.test.ts` exit 1，`# tests 12`、`# pass 1`、`# fail 11`。失敗原因都是目標行為缺失：專案層沒有 link（現行程式複製實體目錄）、斷 link 沒刪、舊副本沒退役、退役名稱照樣被複製、客製項目沒有「取代了內建版本」的警告、索引漏了 symlink 接上的 `memoria-memory-sync`。
+  - 本來就綠的 1 支：「與內建技能不同名的技能不受影響」，現行程式只補缺少的目錄、不碰其他項目，所以已成立；保留作為改寫後的回歸網。
 
 ### Phase 2 — 載入與移轉
 
@@ -126,8 +130,23 @@
 - 驗收編號：SCN-002（責任）、SCN-003（支援）
 - 完成判準：Task 1.3 的退役案例轉綠；兩個既有測試檔的每處改寫在證據列出原斷言、新斷言與理由，未受影響的案例原樣通過；變異檢查至少包括「拿掉 symlink 檢查」「備份已存在仍搬移」「不認第二個歷史版本」，各有測試失敗。
 - 驗證：沿用 Task 1.3 的紅燈；既有測試作回歸網。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`scripts/sync-skills.mjs` 改寫。刪掉複製迴圈、`retireBuiltinBrowser()`、`upgradeBuiltinWebReading()`；新增 `loadRegistry()`（讀 `scripts/builtin-skill-manifests/`，測試可用 `BUILTIN_SKILL_MANIFESTS_DIR` 覆寫）、`classify()`、`handleSkill()`。退役只做一次改名；與目前版本相同但未登記的實體副本以 `{name}-current` 備份。`.web-reading-new-*` 過期暫存清理保留。GitNexus impact：`syncBuiltinSkills` 上游只有檔案本身（LOW），`git grep` 確認沒有其他模組 import。
+  - 與計畫的差異：既有 `retired-agent-browser.json`、`retired-web-reading.json` 保留但不再由同步讀取，產生的 manifest 已涵蓋相同內容（Task 1.2 比對）；`tests/web-reading-skill.test.ts` 仍讀 `retired-web-reading.json`。
+  - 紅轉綠：Task 1.3 的退役案例轉綠，`npx tsx --test tests/skill-builtin-links.test.ts` 最終 `# tests 13`、`# pass 13`。
+  - 既有測試的改寫（TBD-3／TBD-6 改變了核准行為；未列出的案例原樣通過：agent-browser 的完全相符、7 種客製、2 種祖先 symlink、並行；web-reading 的 3 種客製、指向舊版的 symlink、備份已存在、來源目錄不存在、2 支暫存清理）：
+    - `skill-browser-migration`「新安裝」：原斷言兩個目標都有 `web-reading/SKILL.md`；新斷言專案層是指向來源的 link、全域層沒有。理由：不再複製。
+    - `skill-web-reading-upgrade`「沒有 web-reading」：原為兩個目標都複製新版；新為專案層建 link、全域層不放。理由同上。
+    - 「與已出貨舊版相同」：原為兩個目標換成新版、舊版備份；新為兩個目標的舊版都備份、專案層換成 link、全域層不放。
+    - 「已經是新版」：原為不變、不建備份；新為不警告、備份成 `web-reading-current`、專案層換成 link。理由：實體副本會擋住 link，與目前版本相同代表沒有客製內容。
+    - 「同時同步」：原斷言兩個目標都是新版；新斷言專案層是 link、全域層沒有，備份照舊各一份。
+    - 「S1 來源沒有 web-reading」：原斷言兩個目標都複製了 scheduler；新斷言專案層的 scheduler 是 link；`未升級` 字樣的檢查改成輸出不提 web-reading。
+    - 「S1 備份失敗」：訊息由 `web-reading 未升級，保留原本的版本` 改為 `web-reading 未處理，保留原本的版本`；scheduler 改成檢查 link。
+    - 兩支 S-C（新版寫到一半失敗、換上新版時失敗）：驗的是複製新版的回滾，這段行為已不存在，刪除；改成一支「改名到備份時失敗（EIO）：舊版留在原處、不建 link，下次啟動照常退役」，保留失敗隔離的語意。
+    - 三支 AC-1 競態：另一個服務的訊息由 `Upgraded builtin web-reading` 改為 `Retired builtin web-reading`，結果改成檢查 link 與備份；誤報樣式多加 `取代`、`未處理`。「檢查備份之前」那支的掛勾點由 `lstatSync` 改為 `existsSync`（實作改用 existsSync 檢查備份），交錯時機不變。
+  - 變異檢查（各自還原，`cmp` 確認）：拿掉目錄內 symlink 檢查 → 2 支失敗；備份已存在仍搬移 → 5 支失敗；只認第一個歷史版本 → 2 支失敗（為此在 fixture 補了更早的版本 `a0a0a0a`，原本只有一個版本抓不到）。
+  - 重構：退役判斷原有 `!retired` 與「退役技能沒有目前版本」兩道重複的防線，單獨拿掉任一道都測不出來；拿掉前者後，變異「退役名稱也算目前版本」讓 5 支失敗。`backup` 改名 `backupPrefix`。
 
 #### Task 2.2 — 專案層建 link 與清斷 link
 - 產出與範圍：依 technical-analysis 決定 1 方案 D 的規則表，在第一個目標建 link、保留客製項目並警告、清掉指向內建目錄的斷 link；退役名稱不建 link；`EEXIST` 的並行處理。
@@ -135,8 +154,12 @@
 - 驗收編號：SCN-001（責任）、SCN-003（責任）
 - 完成判準：Task 1.3 的建 link、客製保留、斷 link、退役名稱案例轉綠；兩個子程序同時執行同步時沒有警告、結果一致；變異檢查至少包括「覆蓋客製目錄」「刪掉指向別處的斷 link」「為退役名稱建 link」，各有測試失敗。
 - 驗證：沿用 Task 1.3 的紅燈。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`handleSkill()` 的建 link 與保留警告、`createBuiltinLink()`（`EEXIST` 時安靜結束）、`removeDanglingBuiltinLinks()`。警告文字：專案層寫「它取代了內建版本；請人工比對 {內建路徑}」；全域層的客製副本被專案層的 link 蓋過，寫「專案層的內建版本優先」，不寫「取代」（SCN-003 的「取代了內建版本」只對專案層成立）；已退役技能沿用 issue 0010 的「無法自動遷移」與「舊瀏覽器後端不可用」。
+  - 紅轉綠：Task 1.3 的建 link、斷 link、5 種客製保留、退役名稱案例轉綠。
+  - 並行缺陷：改寫後的並行測試 15 次有 3 次失敗：A 搬走副本時，B 掃描到一半遇到 ENOENT，被當成錯誤印出「alpha 未處理」。舊程式有處理，改寫時漏掉；`classify()` 補上掃描途中 ENOENT 視為不存在。補一支確定性的測試「掃描途中另一個服務已把副本搬到備份、還沒建 link」（以 `--import` 掛勾在 B 列完目錄後搬走副本）：拿掉修正時失敗（輸出 `alpha 未處理…ENOENT`），加回後通過；三個測試檔的並行案例連跑 40 次全部通過。
+  - 變異檢查：覆蓋客製目錄 → 多支失敗（agent-browser 5 種客製與 alpha 的客製案例）；刪掉指向別處的斷 link → 1 支失敗。
 
 #### Task 2.3 — 技能索引跟著 link 讀
 - 產出與範圍：`generateOpencodeAgentsMd()`、`generateSkillsSummaryMd()` 跟著 symlink 判斷、略過斷 link。
@@ -144,8 +167,11 @@
 - 驗收編號：SCN-004（責任）
 - 完成判準：Task 1.3 的索引案例轉綠（link 技能與 `memoria-memory-sync` 這類外部 link 都列出，tao、agent-browser、superpowers 不出現）。
 - 驗證：沿用 Task 1.3 的紅燈。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`listPrimarySkills()` 接受目錄與 symlink（以 `SKILL.md` 是否讀得到判斷，斷 link 略過），`generateOpencodeAgentsMd()`、`generateSkillsSummaryMd()` 共用。
+  - 紅轉綠：Task 1.3 的索引案例（原本漏了 symlink 接上的 `memoria-memory-sync`）轉綠；已退役的 ghost 與斷 link 不出現。
+  - 交付前檢查：`npm run test` exit 0，`# tests 997`、`# pass 997`、`# fail 0`，測試檔 108 個（`find tests -name '*.test.ts'`），新增 1 個檔。
 
 ### Phase 3 — 技能內容與包裝命令
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,6 +8,9 @@ import test from 'node:test';
 
 // issue 0024 SCN-008：現有部署的 workspace 已經有 web-reading，sync-skills 只補缺少的目錄，
 // 所以要靠雜湊比對把「沒被改過的已出貨舊版」換成新版。
+// issue 0032（2026-12-02）：內建技能改以 symlink 接上 BUILTIN_SKILLS_DIR，不再複製新版。沒改過的舊版改成
+// 退役到 retired-skills/ 後在專案層（第一個目標）建 link，全域層只退役。客製、symlink、備份碰撞、
+// 競態與暫存清理的語意不變；「複製新版、失敗回滾」的案例改成退役失敗時的隔離。
 // 舊版 fixture 是 718cc8b 的 skills/web-reading/SKILL.md 原檔（sha256 03821d8d…，與維護者正式部署的副本相同）。
 const syncScript = resolve('scripts/sync-skills.mjs');
 const legacySource = resolve('tests/fixtures/legacy-web-reading');
@@ -49,19 +52,26 @@ function fixture() {
   return { root, source, targets, run, runAsync, backup, close: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-test('SCN-008 沒有 web-reading：複製新版，重跑不變', () => {
+/** 專案層的 web-reading 是指向來源的 symlink，全域層沒有 web-reading。 */
+function assertLinkedOnlyInProject(f: ReturnType<typeof fixture>) {
+  const project = join(f.targets[0]!, 'web-reading');
+  assert.ok(lstatSync(project).isSymbolicLink(), '專案層要是 symlink');
+  assert.equal(readlinkSync(project), join(f.source, 'web-reading'));
+  assert.equal(existsSync(join(f.targets[1]!, 'web-reading')), false, '全域層不放內建技能');
+}
+
+test('SCN-008 沒有 web-reading：專案層建 link，全域層不放，重跑不變', () => {
   const f = fixture();
   try {
     f.run();
     f.run();
-    for (const target of f.targets) {
-      assert.deepEqual(snapshot(join(target, 'web-reading')), { 'SKILL.md': NEW_SKILL });
-      assert.equal(existsSync(f.backup(target)), false);
-    }
+    assertLinkedOnlyInProject(f);
+    assert.deepEqual(snapshot(join(f.targets[0]!, 'web-reading')), { 'SKILL.md': NEW_SKILL });
+    for (const target of f.targets) assert.equal(existsSync(f.backup(target)), false);
   } finally { f.close(); }
 });
 
-test('SCN-008 與已出貨舊版雜湊相同：換成新版，舊版備份到 retired-skills，重跑不變', () => {
+test('SCN-008 與已出貨舊版雜湊相同：舊版備份到 retired-skills，專案層換成 link，重跑不變', () => {
   const f = fixture();
   try {
     for (const target of f.targets) cpSync(legacySource, join(target, 'web-reading'), { recursive: true });
@@ -69,10 +79,9 @@ test('SCN-008 與已出貨舊版雜湊相同：換成新版，舊版備份到 re
     const first = f.run();
     assert.match(first.stdout + first.stderr, /web-reading/);
     f.run();
-    for (const target of f.targets) {
-      assert.deepEqual(snapshot(join(target, 'web-reading')), { 'SKILL.md': NEW_SKILL });
-      assert.deepEqual(snapshot(f.backup(target)), legacy);
-    }
+    assertLinkedOnlyInProject(f);
+    assert.deepEqual(snapshot(join(f.targets[0]!, 'web-reading')), { 'SKILL.md': NEW_SKILL });
+    for (const target of f.targets) assert.deepEqual(snapshot(f.backup(target)), legacy);
     const index = readFileSync(join(f.targets[0]!, '..', 'AGENTS.md'), 'utf8');
     assert.match(index, /web-reading/);
   } finally { f.close(); }
@@ -134,28 +143,29 @@ test('SCN-008 備份已存在而 workspace 仍是舊版：不覆寫備份，保�
   } finally { f.close(); }
 });
 
-test('SCN-008 已經是新版：不變，不建立備份', () => {
+test('SCN-008 已經是與新版相同的實體副本：不警告，備份後專案層換成 link', () => {
   const f = fixture();
   try {
     for (const target of f.targets) cpSync(join(f.source, 'web-reading'), join(target, 'web-reading'), { recursive: true });
     const result = f.run();
     assert.doesNotMatch(result.stderr, /web-reading/);
+    assertLinkedOnlyInProject(f);
     for (const target of f.targets) {
-      assert.deepEqual(snapshot(join(target, 'web-reading')), { 'SKILL.md': NEW_SKILL });
+      assert.deepEqual(snapshot(join(target, '..', 'retired-skills', 'web-reading-current')), { 'SKILL.md': NEW_SKILL });
       assert.equal(existsSync(f.backup(target)), false);
     }
   } finally { f.close(); }
 });
 
-test('SCN-008 telenexus 與 agent-runner 同時同步：只有一份備份、結果是新版', async () => {
+test('SCN-008 telenexus 與 agent-runner 同時同步：只有一份備份、專案層是 link', async () => {
   for (let round = 0; round < 5; round += 1) {
     const f = fixture();
     try {
       for (const target of f.targets) cpSync(legacySource, join(target, 'web-reading'), { recursive: true });
       const results = await Promise.all([f.runAsync(), f.runAsync()]);
       for (const r of results) assert.equal(r.code, 0, r.output);
+      assertLinkedOnlyInProject(f);
       for (const target of f.targets) {
-        assert.deepEqual(snapshot(join(target, 'web-reading')), { 'SKILL.md': NEW_SKILL });
         assert.deepEqual(snapshot(f.backup(target)), snapshot(legacySource));
         assert.deepEqual(readdirSync(join(target, '..', 'retired-skills')), [backupName]);
       }
@@ -172,8 +182,8 @@ test('S1 來源沒有 web-reading：其他技能照常同步，不中止', () =>
     writeFileSync(join(f.source, 'scheduler', 'SKILL.md'), '---\nname: scheduler\ndescription: x\n---\n');
     const result = f.run();
     assert.doesNotMatch(result.stdout + result.stderr, /\[SkillSync\] Failed/);
-    assert.doesNotMatch(result.stdout + result.stderr, /web-reading 未升級/, '沒有新版可換不是錯誤');
-    for (const target of f.targets) assert.ok(existsSync(join(target, 'scheduler', 'SKILL.md')), `${target} 要有 scheduler`);
+    assert.doesNotMatch(result.stdout + result.stderr, /web-reading/, '沒有新版可接不是錯誤');
+    assert.equal(readlinkSync(join(f.targets[0]!, 'scheduler')), join(f.source, 'scheduler'));
   } finally { f.close(); }
 });
 
@@ -188,7 +198,7 @@ test('S1 內建技能來源目錄不存在：照舊只說明找不到來源，�
   } finally { f.close(); }
 });
 
-test('S1 升級時備份失敗：警告並保留舊版，其他技能照常同步', () => {
+test('S1 退役時備份失敗：警告並保留舊版，其他技能照常同步', () => {
   const f = fixture();
   try {
     mkdirSync(join(f.source, 'scheduler'), { recursive: true });
@@ -199,14 +209,15 @@ test('S1 升級時備份失敗：警告並保留舊版，其他技能照常同�
     writeFileSync(join(target, '..', 'retired-skills'), 'not a directory');
     const result = f.run();
     assert.doesNotMatch(result.stdout + result.stderr, /\[SkillSync\] Failed/);
-    assert.match(result.stdout + result.stderr, /web-reading 未升級，保留原本的版本/);
+    assert.match(result.stdout + result.stderr, /web-reading 未處理，保留原本的版本/);
     assert.deepEqual(snapshot(join(target, 'web-reading')), snapshot(legacySource), '舊版原地保留');
-    for (const t of f.targets) assert.ok(existsSync(join(t, 'scheduler', 'SKILL.md')), `${t} 要有 scheduler`);
+    assert.equal(readlinkSync(join(target, 'scheduler')), join(f.source, 'scheduler'));
   } finally { f.close(); }
 });
 
-// 2026-11-12 第三次審查 S-C：新版複製失敗時，舊版要回到原處，下次啟動仍能升級。
-// 新版要大於 ulimit 允許的 2048 bytes，複製才會寫到一半失敗。
+// 2026-11-12 第三次審查 S-C 驗的是「新版複製到一半失敗時舊版回到原處」。issue 0032 起不再複製新版，
+// 退役只有一次改名：改名失敗時舊版留在原處、不建 link，下次啟動照常退役。
+// 新版保留大於 2048 bytes 的內容，讓 AC-1 的掛勾情境沿用同一個 fixture。
 const BIG_SKILL = `${NEW_SKILL}${'網頁閱讀指引。'.repeat(400)}\n`;
 
 function legacyFixture() {
@@ -225,46 +236,32 @@ function legacyFixture() {
   return { ...f, target, spawnWith, retired, leftovers };
 }
 
-test('S-C 新版寫到一半失敗：舊版回到原處、不留暫存，下次啟動照常升級', () => {
+test('S-C 舊版改名到備份時失敗：舊版留在原處、不建 link，下次啟動照常退役', () => {
   const f = legacyFixture();
   try {
-    const output = f.spawnWith('bash', ['-c', 'ulimit -f 2; exec "$0" "$1"', process.execPath, syncScript]);
-    assert.match(output, /web-reading 未升級，保留原本的版本/);
-    assert.deepEqual(snapshot(join(f.target, 'web-reading')), snapshot(legacySource), '舊版完整回到原處');
-    assert.equal(existsSync(f.backup(f.target)), false, '沒有留下備份，下次才能重新升級');
-    assert.deepEqual(f.leftovers(), [], '沒有留下暫存目錄');
-    f.spawnWith(process.execPath, [syncScript]);
-    assert.deepEqual(snapshot(join(f.target, 'web-reading')), { 'SKILL.md': BIG_SKILL });
-    assert.deepEqual(snapshot(f.backup(f.target)), snapshot(legacySource));
-  } finally { f.close(); }
-});
-
-test('S-C 舊版已備份、換上新版時失敗：舊版移回原處，不留暫存', () => {
-  const f = legacyFixture();
-  try {
-    // 新版換到原處的那次改名失敗；其他改名照常。
-    const hook = join(f.root, 'fail-install-rename.mjs');
+    const hook = join(f.root, 'fail-retire-rename.mjs');
     writeFileSync(hook, [
       "import fs from 'node:fs';",
       'const rename = fs.renameSync;',
       "fs.renameSync = (from, to) => {",
-      "  if (String(to).endsWith('/skills/web-reading') && !String(from).endsWith('web-reading-718cc8b')) {",
-      "    throw Object.assign(new Error('EIO: injected install failure'), { code: 'EIO' });",
-      '  }',
+      "  if (String(to).endsWith('web-reading-718cc8b')) throw Object.assign(new Error('EIO: injected retire failure'), { code: 'EIO' });",
       '  return rename(from, to);',
       '};',
     ].join('\n'));
     const output = f.spawnWith(process.execPath, ['--import', pathToFileURL(hook).href, syncScript]);
-    assert.match(output, /web-reading 未升級，保留原本的版本.*EIO/);
-    assert.deepEqual(snapshot(join(f.target, 'web-reading')), snapshot(legacySource), '舊版回到原處');
+    assert.match(output, /web-reading 未處理，保留原本的版本.*EIO/);
+    assert.deepEqual(snapshot(join(f.target, 'web-reading')), snapshot(legacySource), '舊版留在原處');
+    assert.equal(lstatSync(join(f.target, 'web-reading')).isSymbolicLink(), false);
     assert.equal(existsSync(f.backup(f.target)), false);
-    assert.deepEqual(f.leftovers(), [], '沒有留下暫存目錄');
+    f.spawnWith(process.execPath, [syncScript]);
+    assertRetiredOnce(f);
   } finally { f.close(); }
 });
 
 // issue 0026 AC-1：另一個服務在本服務掃描期間換上新版時，本服務不能誤報「新版未套用」。
+// issue 0032 起「換上新版」是退役舊版並建 link，誤報的判準沿用。
 // 以 --import 掛勾在 B 的指定檔案操作時，同步跑完整個 A，固定重現兩種交錯。
-function raceHook(f: ReturnType<typeof legacyFixture>, method: 'readFileSync' | 'lstatSync' | 'readdirSync', path: string, after: boolean) {
+function raceHook(f: ReturnType<typeof legacyFixture>, method: 'readFileSync' | 'lstatSync' | 'readdirSync' | 'existsSync', path: string, after: boolean) {
   const hook = join(f.root, `race-${method}.mjs`);
   const log = join(f.root, `race-${method}.log`);
   writeFileSync(hook, [
@@ -287,31 +284,33 @@ function raceHook(f: ReturnType<typeof legacyFixture>, method: 'readFileSync' | 
   return { output, other: readFileSync(log, 'utf8') };
 }
 
-function assertUpgradedOnce(f: ReturnType<typeof legacyFixture>) {
+function assertRetiredOnce(f: ReturnType<typeof legacyFixture>) {
+  assert.equal(readlinkSync(join(f.target, 'web-reading')), join(f.source, 'web-reading'));
   assert.deepEqual(snapshot(join(f.target, 'web-reading')), { 'SKILL.md': BIG_SKILL });
   assert.deepEqual(snapshot(f.backup(f.target)), snapshot(legacySource));
   assert.deepEqual(f.leftovers(), [], '沒有留下暫存目錄');
 }
 
-const FALSE_ALARM = /有自訂內容|備份已存在|未套用/;
+const FALSE_ALARM = /有自訂內容|備份已存在|未套用|取代|未處理/;
 
 test('AC-1 B 讀到舊版之後、判斷之前，A 換上新版：B 不誤報，安靜結束', () => {
   const f = legacyFixture();
   try {
     const r = raceHook(f, 'readFileSync', join(f.target, 'web-reading', 'SKILL.md'), true);
-    assert.match(r.other, /Upgraded builtin web-reading/);
+    assert.match(r.other, /Retired builtin web-reading/);
     assert.doesNotMatch(r.output, FALSE_ALARM);
-    assertUpgradedOnce(f);
+    assertRetiredOnce(f);
   } finally { f.close(); }
 });
 
 test('AC-1 B 判定是舊版之後、檢查備份之前，A 換上新版：B 不誤報，安靜結束', () => {
   const f = legacyFixture();
   try {
-    const r = raceHook(f, 'lstatSync', f.backup(f.target), false);
-    assert.match(r.other, /Upgraded builtin web-reading/);
+    // issue 0032 起以 existsSync 檢查備份（原本是 lstatSync），掛勾點跟著換，交錯的時機不變。
+    const r = raceHook(f, 'existsSync', f.backup(f.target), false);
+    assert.match(r.other, /Retired builtin web-reading/);
     assert.doesNotMatch(r.output, FALSE_ALARM);
-    assertUpgradedOnce(f);
+    assertRetiredOnce(f);
   } finally { f.close(); }
 });
 
@@ -361,8 +360,9 @@ test('AC-1 新版有多個檔案，B 列完舊版目錄、讀檔之前 A 換上�
     mkdirSync(join(f.source, 'web-reading', 'references'), { recursive: true });
     writeFileSync(join(f.source, 'web-reading', 'references', 'moli.md'), 'Moli 參考\n');
     const r = raceHook(f, 'readdirSync', join(f.target, 'web-reading'), true);
-    assert.match(r.other, /Upgraded builtin web-reading/);
+    assert.match(r.other, /Retired builtin web-reading/);
     assert.doesNotMatch(r.output, FALSE_ALARM);
+    assert.equal(readlinkSync(join(f.target, 'web-reading')), join(f.source, 'web-reading'));
     assert.deepEqual(snapshot(join(f.target, 'web-reading')), { 'SKILL.md': BIG_SKILL, 'references/moli.md': 'Moli 參考\n' });
     assert.deepEqual(snapshot(f.backup(f.target)), snapshot(legacySource));
   } finally { f.close(); }

@@ -1,15 +1,18 @@
 import fs from 'fs';
 import path from 'path';
 import { createHash } from 'crypto';
+import { fileURLToPath } from 'url';
 
-const retiredBrowser = JSON.parse(fs.readFileSync(new URL('./retired-agent-browser.json', import.meta.url), 'utf8'));
-// 2026-11-12（issue 0024）：已出貨的舊版 web-reading，雜湊完全相同時才換成新版。
-const legacyWebReading = JSON.parse(fs.readFileSync(new URL('./retired-web-reading.json', import.meta.url), 'utf8'));
-
-const sourceDir = process.env.BUILTIN_SKILLS_DIR || '/app/skills';
-// 支援多個同步目標：OPENCODE_SKILLS_DIRS (逗號分隔) 優先，
-// 否則回退到單一 OPENCODE_SKILLS_DIR，最後預設專案層級。
-// 第一個目標視為「主要 (專案層)」，用來產生 AGENTS.md / skills-summary 索引。
+// 2026-12-02（issue 0032）：內建技能不再複製到 workspace，改在專案層放指向 BUILTIN_SKILLS_DIR 的 symlink，
+// 內建技能永遠等於映像／bundle 的版本。既有部署裡「與某個已出貨版本完全相同」的副本移到 retired-skills/，
+// 客製過的保留並警告。已出貨版本由 scripts/build-skill-manifests.mjs 從 git 歷史產生。
+const sourceDir = path.resolve(process.env.BUILTIN_SKILLS_DIR || '/app/skills');
+const manifestsDir = process.env.BUILTIN_SKILL_MANIFESTS_DIR
+  ? path.resolve(process.env.BUILTIN_SKILL_MANIFESTS_DIR)
+  : fileURLToPath(new URL('./builtin-skill-manifests/', import.meta.url));
+// 支援多個目標：OPENCODE_SKILLS_DIRS (逗號分隔) 優先，否則回退到單一 OPENCODE_SKILLS_DIR，最後預設專案層級。
+// 第一個目標視為「主要 (專案層)」：只在這裡建 link，並用來產生 AGENTS.md / skills-summary 索引；
+// 其他目標（全域層）只退役舊副本。
 const targetDirs = (
   process.env.OPENCODE_SKILLS_DIRS ||
   process.env.OPENCODE_SKILLS_DIR ||
@@ -20,8 +23,15 @@ const targetDirs = (
   .filter(Boolean);
 const primarySkillsDir = targetDirs[0];
 
+// 已退役技能保留時的補充說明（沿用 issue 0010 的警告文字）。
+const RETIRED_NOTES = { 'agent-browser': '舊瀏覽器後端不可用。' };
+
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
+}
+
+function isMissing(error) {
+  return error.code === 'ENOENT';
 }
 
 function pathHasSymlink(candidate) {
@@ -30,7 +40,7 @@ function pathHasSymlink(candidate) {
     try {
       if (fs.lstatSync(current).isSymbolicLink()) return true;
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+      if (!isMissing(error)) throw error;
     }
     const parent = path.dirname(current);
     if (parent === current) return false;
@@ -69,151 +79,166 @@ function sameContent(scanned, manifest) {
     JSON.stringify([...scanned.directories].sort()) === JSON.stringify([...manifest.directories].sort());
 }
 
-function matchesManifest(candidate, manifest) {
-  const scanned = scanDirectory(candidate);
-  return Boolean(scanned) && sameContent(scanned, manifest);
-}
-
-function matchesRetiredBrowser(candidate) {
-  return matchesManifest(candidate, retiredBrowser);
-}
-
-function retireBuiltinBrowser(targetDir) {
-  const candidate = path.join(targetDir, 'agent-browser');
-  const backup = path.join(path.dirname(targetDir), 'retired-skills', `agent-browser-${retiredBrowser.id}`);
-  function anotherWorkerFinished() {
-    try {
-      fs.lstatSync(candidate);
-      return false;
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-      return fs.existsSync(backup) && matchesRetiredBrowser(backup);
-    }
-  }
-  try {
-    fs.lstatSync(candidate);
-  } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
-  }
-  let matches = false;
-  try {
-    matches = matchesRetiredBrowser(candidate);
-  } catch (error) {
-    if (error.code === 'ENOENT' && anotherWorkerFinished()) return;
-    throw error;
-  }
-  if (anotherWorkerFinished()) return;
-  if (pathHasSymlink(backup) || !matches) {
-    console.warn(`[SkillSync] agent-browser 無法自動遷移，已保留 ${candidate}；請人工確認自訂內容，舊瀏覽器後端不可用。`);
-    return;
-  }
-  try {
-    fs.lstatSync(backup);
-    console.warn(`[SkillSync] agent-browser 備份已存在，保留 ${candidate} 與 ${backup}；舊瀏覽器後端不可用。`);
-    return;
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  ensureDir(path.dirname(backup));
-  try {
-    fs.renameSync(candidate, backup);
-    console.log(`[SkillSync] Retired builtin agent-browser: ${backup}`);
-  } catch (error) {
-    if (error.code === 'ENOENT' && anotherWorkerFinished()) return;
-    throw error;
-  }
-}
-
-function isMissing(error) {
-  return error.code === 'ENOENT';
-}
-
 function retiredSkillsDir(targetDir) {
   return path.join(path.dirname(targetDir), 'retired-skills');
 }
 
-// 只補缺少目錄的同步策略不會更新既有部署的 web-reading。workspace 的副本與已出貨的舊版
-// 完全相同（沒被改過）時換成新版並備份舊版；有客製內容、symlink 或備份已存在時原地保留並警告。
-// 新版先完整複製到 retired-skills 底下的暫存目錄，再以兩次改名換上；任一步失敗都把舊版移回原處，
-// 原處不會留下寫到一半的技能（2026-11-12 第三次審查 S-C）。
-// telenexus 與 agent-runner 會同時執行本腳本，另一個服務可能在任何兩步之間換上新版：原處只掃描一次，
-// 警告前再看一次原處，已經是新版或正在被換（暫時不存在）就安靜結束（issue 0026 AC-1）。
-function upgradeBuiltinWebReading(targetDir) {
-  const source = path.join(sourceDir, 'web-reading');
-  const candidate = path.join(targetDir, 'web-reading');
-  const backup = path.join(retiredSkillsDir(targetDir), `web-reading-${legacyWebReading.id}`);
-  // 來源沒有 web-reading（例如維護者移除了它）時沒有新版可換，交給下面的一般同步處理。
-  if (!fs.existsSync(source)) return;
-  const current = scanDirectory(source);
-  if (!current) return;
+/** 每個內建技能（含已退役）的已出貨版本：name → { retired, versions }。 */
+function loadRegistry() {
+  const registry = new Map();
+  if (!fs.existsSync(manifestsDir)) return registry;
+  for (const file of fs.readdirSync(manifestsDir).filter((name) => name.endsWith('.json')).sort()) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(manifestsDir, file), 'utf8'));
+    registry.set(manifest.name, { retired: manifest.retired === true, versions: manifest.versions || [] });
+  }
+  return registry;
+}
+
+/** BUILTIN_SKILLS_DIR 底下含 SKILL.md 的目錄名稱。 */
+function sourceSkillNames() {
+  return fs.readdirSync(sourceDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(sourceDir, entry.name, 'SKILL.md')))
+    .map((entry) => entry.name);
+}
+
+function readLinkTarget(candidate) {
+  return path.resolve(path.dirname(candidate), fs.readlinkSync(candidate));
+}
+
+/**
+ * 目標裡 {name} 的現況：
+ * missing／builtin-link（指向 BUILTIN_SKILLS_DIR/{name}）／other-link／shipped（與某個已出貨版本或目前版本相同）／custom。
+ */
+function classify(candidate, name, entry, current) {
+  let stat;
   try {
-    fs.lstatSync(candidate);
+    stat = fs.lstatSync(candidate);
   } catch (error) {
-    if (isMissing(error)) return;
+    if (isMissing(error)) return { kind: 'missing' };
     throw error;
   }
-  // 另一個服務已換上新版，或正在換（原處暫時不存在，之後的同步流程會補上新版）。
-  const upgradedElsewhere = () => {
-    try {
-      return matchesManifest(candidate, current);
-    } catch (error) {
-      if (isMissing(error)) return true;
-      throw error;
-    }
-  };
+  if (stat.isSymbolicLink()) {
+    const target = readLinkTarget(candidate);
+    return target === path.join(sourceDir, name) ? { kind: 'builtin-link' } : { kind: 'other-link', target };
+  }
   let scanned;
   try {
     scanned = scanDirectory(candidate);
   } catch (error) {
-    if (isMissing(error)) return;
+    // 另一個服務在掃描途中把它搬走了。
+    if (isMissing(error)) return { kind: 'missing' };
     throw error;
   }
-  if (scanned && sameContent(scanned, current)) return;
-  if (!(scanned && sameContent(scanned, legacyWebReading))) {
-    if (upgradedElsewhere()) return;
-    console.warn(`[SkillSync] web-reading 有自訂內容，已保留 ${candidate}；新版網頁閱讀指引未套用，請人工比對 ${source}。`);
-    return;
+  if (scanned) {
+    const version = (entry?.versions || []).find((item) => sameContent(scanned, item));
+    if (version) return { kind: 'shipped', id: version.id };
+    if (current && sameContent(scanned, current)) return { kind: 'shipped', id: 'current' };
   }
+  return { kind: 'custom' };
+}
+
+function createBuiltinLink(candidate, name) {
+  const target = path.join(sourceDir, name);
   try {
-    fs.lstatSync(backup);
-    if (upgradedElsewhere()) return;
-    console.warn(`[SkillSync] web-reading 備份已存在，保留 ${candidate} 與 ${backup}；新版網頁閱讀指引未套用。`);
-    return;
+    fs.symlinkSync(target, candidate, 'dir');
+    return true;
   } catch (error) {
-    if (!isMissing(error)) throw error;
+    // 另一個服務已建好同一個 link。
+    if (error.code === 'EEXIST') return false;
+    throw error;
   }
-  if (pathHasSymlink(path.dirname(backup))) {
-    console.warn(`[SkillSync] web-reading 的備份位置含 symlink，已保留 ${candidate}；新版網頁閱讀指引未套用。`);
-    return;
-  }
-  ensureDir(path.dirname(backup));
-  const staging = fs.mkdtempSync(path.join(path.dirname(backup), '.web-reading-new-'));
-  try {
-    fs.cpSync(source, staging, { recursive: true });
-    try {
-      fs.renameSync(candidate, backup);
-    } catch (error) {
-      // ENOENT：另一個 worker 已改名；ENOTEMPTY／EEXIST：另一個 worker 已完成備份。
-      if (isMissing(error) || error.code === 'ENOTEMPTY' || error.code === 'EEXIST') return;
-      throw error;
+}
+
+/**
+ * 處理一個目標裡的一個技能。回傳 linked／retired／kept 或 null（沒有變動）。
+ * telenexus 與 agent-runner 會同時執行本腳本：搬移或建 link 撞到另一個服務已完成的結果時安靜結束，
+ * 警告前再看一次原處，另一個服務已處理就不警告（沿用 issue 0026 AC-1 的判斷）。
+ */
+function handleSkill(targetDir, name, entry, current, isPrimary) {
+  const candidate = path.join(targetDir, name);
+  const retired = entry?.retired === true;
+  // 已退役的技能沒有目前版本（current 為 null），所以不會建 link。
+  const linkable = isPrimary && current !== null;
+  const builtinPath = path.join(sourceDir, name);
+  const backupPrefix = path.join(retiredSkillsDir(targetDir), `${name}-`);
+  const settledElsewhere = () => {
+    const state = classify(candidate, name, entry, current).kind;
+    return state === 'missing' || (state === 'builtin-link' && linkable);
+  };
+  const keep = (message) => {
+    if (settledElsewhere()) return null;
+    console.warn(message);
+    return 'kept';
+  };
+  const keepMessage = (detail) => {
+    if (retired) return `[SkillSync] ${name} 無法自動遷移，已保留 ${candidate}；${detail}請人工確認自訂內容。${RETIRED_NOTES[name] || ''}`;
+    if (isPrimary) return `[SkillSync] ${name} ${detail}已保留 ${candidate}，它取代了內建版本；請人工比對 ${builtinPath}。`;
+    return `[SkillSync] ${name} ${detail}已保留 ${candidate}（專案層的內建版本優先）；請人工比對 ${builtinPath}。`;
+  };
+
+  const state = classify(candidate, name, entry, current);
+  switch (state.kind) {
+    case 'missing':
+      if (linkable && createBuiltinLink(candidate, name)) {
+        console.log(`[SkillSync] Linked builtin ${name} -> ${builtinPath}`);
+        return 'linked';
+      }
+      return null;
+    case 'builtin-link':
+      // 已退役的名稱仍連到部署 skills/ 殘留的舊目錄：不動它，提醒維護者。
+      return retired ? keep(keepMessage('是連到內建目錄的 symlink，')) : null;
+    case 'other-link':
+      return keep(keepMessage(`是指向 ${state.target} 的 symlink，`));
+    case 'custom':
+      return keep(keepMessage('有自訂內容，'));
+    case 'shipped': {
+      const backupPath = `${backupPrefix}${state.id}`;
+      if (pathHasSymlink(retiredSkillsDir(targetDir))) return keep(keepMessage('的備份位置含 symlink，'));
+      if (fs.existsSync(backupPath)) {
+        if (retired) {
+          if (settledElsewhere()) return null;
+          console.warn(`[SkillSync] ${name} 備份已存在，保留 ${candidate} 與 ${backupPath}。${RETIRED_NOTES[name] || ''}`);
+          return 'kept';
+        }
+        return keep(keepMessage(`的備份已存在（${backupPath}），`));
+      }
+      ensureDir(path.dirname(backupPath));
+      try {
+        fs.renameSync(candidate, backupPath);
+      } catch (error) {
+        // ENOENT：另一個服務已搬走；ENOTEMPTY／EEXIST：另一個服務已完成備份。
+        if (isMissing(error) || error.code === 'ENOTEMPTY' || error.code === 'EEXIST') return null;
+        throw error;
+      }
+      console.log(`[SkillSync] Retired builtin ${name} copy: ${backupPath}`);
+      if (linkable && createBuiltinLink(candidate, name)) console.log(`[SkillSync] Linked builtin ${name} -> ${builtinPath}`);
+      return 'retired';
     }
-    try {
-      fs.renameSync(staging, candidate);
-    } catch (error) {
-      // 另一個 worker 的一般同步已在原處補上新版。
-      if (error.code === 'ENOTEMPTY' || error.code === 'EEXIST') return;
-      fs.renameSync(backup, candidate);
-      throw error;
-    }
-  } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
+    default:
+      return null;
   }
-  console.log(`[SkillSync] Upgraded builtin web-reading; previous version: ${backup}`);
+}
+
+/** 專案層裡指向 BUILTIN_SKILLS_DIR 內、目標已不存在的 link（內建技能被移除後留下的）刪除；其他斷 link 不動。 */
+function removeDanglingBuiltinLinks(targetDir) {
+  for (const entry of fs.readdirSync(targetDir, { withFileTypes: true })) {
+    if (!entry.isSymbolicLink()) continue;
+    const candidate = path.join(targetDir, entry.name);
+    const target = readLinkTarget(candidate);
+    const relative = path.relative(sourceDir, target);
+    if (relative.startsWith('..') || path.isAbsolute(relative) || fs.existsSync(target)) continue;
+    try {
+      fs.unlinkSync(candidate);
+      console.log(`[SkillSync] Removed dangling builtin link: ${candidate}`);
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
+  }
 }
 
 // 升級的暫存目錄只存在幾毫秒；行程在途中被殺才會留下。超過 1 小時的才清，避開另一個服務正在用的那份；
 // 只認 .web-reading-new-* 目錄，retired-skills 路徑含 symlink 時不動（issue 0026 AC-3）。
+// 2026-12-02 起不再產生這類暫存，清理留給舊版本留下的目錄。
 const STALE_STAGING_MS = 60 * 60 * 1000;
 const STAGING_PREFIX = '.web-reading-new-';
 
@@ -235,7 +260,6 @@ function purgeStaleWebReadingStaging(targetDir) {
 
 function syncBuiltinSkills() {
   targetDirs.forEach(ensureDir);
-  targetDirs.forEach(retireBuiltinBrowser);
   targetDirs.forEach((targetDir) => {
     try {
       purgeStaleWebReadingStaging(targetDir);
@@ -243,48 +267,39 @@ function syncBuiltinSkills() {
       console.warn(`[SkillSync] 清除過期的 web-reading 暫存失敗（${targetDir}）：${error instanceof Error ? error.message : String(error)}`);
     }
   });
-  // 升級失敗只影響 web-reading：警告後保留舊版，其他技能照常同步（2026-11-12 審查 S1）。
-  targetDirs.forEach((targetDir) => {
-    try {
-      upgradeBuiltinWebReading(targetDir);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      // 舊版移回原處也失敗時，原處是空的，接下來的一般同步會補上新版（2026-11-12 重新審查 N-A）。
-      const kept = fs.existsSync(path.join(targetDir, 'web-reading'));
-      const state = kept ? '保留原本的版本' : `舊版在 ${retiredSkillsDir(targetDir)}，原處由接下來的同步補上新版`;
-      console.warn(`[SkillSync] web-reading 未升級，${state}（${targetDir}）：${message}`);
-    }
-  });
+  // 來源不在（例如掛載失敗）時不退役也不清 link：沒有內建版本可接，維持原狀等下次啟動。
   if (!fs.existsSync(sourceDir)) {
     console.log(`[SkillSync] Builtin skills source not found: ${sourceDir}`);
     return;
   }
 
-  const entries = fs.readdirSync(sourceDir, { withFileTypes: true });
-  let copied = 0;
-  let skipped = 0;
-
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    if (entry.name === 'agent-browser') continue;
-
-    const src = path.join(sourceDir, entry.name);
-
-    for (const targetDir of targetDirs) {
-      const dst = path.join(targetDir, entry.name);
-
-      if (fs.existsSync(dst)) {
-        skipped += 1;
-        continue;
+  const registry = loadRegistry();
+  const available = new Set(sourceSkillNames());
+  const names = [...new Set([...registry.keys(), ...available])].sort();
+  const counts = { linked: 0, retired: 0, kept: 0 };
+  for (const name of names) {
+    const entry = registry.get(name);
+    let current = null;
+    if (available.has(name) && entry?.retired !== true) current = scanDirectory(path.join(sourceDir, name)) || null;
+    for (const [index, targetDir] of targetDirs.entries()) {
+      // 單一技能失敗只警告那個技能，其他照常處理（沿用 2026-11-12 審查 S1 的原則）。
+      try {
+        const result = handleSkill(targetDir, name, entry, current, index === 0);
+        if (result) counts[result] += 1;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`[SkillSync] ${name} 未處理，保留原本的版本（${targetDir}）：${message}`);
       }
-
-      fs.cpSync(src, dst, { recursive: true, force: false });
-      copied += 1;
     }
+  }
+  try {
+    removeDanglingBuiltinLinks(primarySkillsDir);
+  } catch (error) {
+    console.warn(`[SkillSync] 清除失效的內建技能 link 失敗：${error instanceof Error ? error.message : String(error)}`);
   }
 
   console.log(
-    `[SkillSync] Synced skills: copied=${copied}, skipped=${skipped}, targets=${targetDirs.join(', ')}`
+    `[SkillSync] Builtin skills: linked=${counts.linked}, retired=${counts.retired}, kept=${counts.kept}, source=${sourceDir}, targets=${targetDirs.join(', ')}`
   );
 }
 
@@ -303,34 +318,30 @@ function extractFrontmatter(content) {
   return fm;
 }
 
+/** 專案層的技能（目錄或指向目錄的 symlink，斷 link 略過）：{ dirName, name, description }。 */
+function listPrimarySkills() {
+  const skills = [];
+  for (const entry of fs.readdirSync(primarySkillsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+    const skillMdPath = path.join(primarySkillsDir, entry.name, 'SKILL.md');
+    if (!fs.existsSync(skillMdPath)) continue;
+    const fm = extractFrontmatter(fs.readFileSync(skillMdPath, 'utf-8'));
+    skills.push({ dirName: entry.name, name: fm.name || entry.name, description: fm.description || '' });
+  }
+  return skills;
+}
+
 // 掃描 opencode skills 目錄，自動產生 .opencode/AGENTS.md
 // 讓每個新 session 都能知道有哪些 skills 以及如何使用它們
 function generateOpencodeAgentsMd() {
-  const opencodeSkillsDir = primarySkillsDir;
-  const agentsMdPath = path.join(path.dirname(opencodeSkillsDir), 'AGENTS.md');
+  const agentsMdPath = path.join(path.dirname(primarySkillsDir), 'AGENTS.md');
 
-  if (!fs.existsSync(opencodeSkillsDir)) {
+  if (!fs.existsSync(primarySkillsDir)) {
     console.log('[SkillSync] opencode skills dir not found, skipping AGENTS.md generation');
     return;
   }
 
-  const entries = fs.readdirSync(opencodeSkillsDir, { withFileTypes: true });
-  const skills = [];
-
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const skillMdPath = path.join(opencodeSkillsDir, entry.name, 'SKILL.md');
-    if (!fs.existsSync(skillMdPath)) continue;
-
-    const content = fs.readFileSync(skillMdPath, 'utf-8');
-    const fm = extractFrontmatter(content);
-    skills.push({
-      name: fm.name || entry.name,
-      description: fm.description || '',
-      relativePath: `.opencode/skills/${entry.name}/SKILL.md`,
-    });
-  }
-
+  const skills = listPrimarySkills();
   if (skills.length === 0) {
     console.log('[SkillSync] No skills with SKILL.md found, skipping AGENTS.md generation');
     return;
@@ -351,7 +362,7 @@ function generateOpencodeAgentsMd() {
     if (skill.description) {
       lines.push(`- **描述**: ${skill.description}`);
     }
-    lines.push(`- **說明文件**: \`${skill.relativePath}\``);
+    lines.push(`- **說明文件**: \`.opencode/skills/${skill.dirName}/SKILL.md\``);
     lines.push('');
   }
 
@@ -362,31 +373,16 @@ function generateOpencodeAgentsMd() {
 }
 
 function generateSkillsSummaryMd() {
-  const opencodeSkillsDir = primarySkillsDir;
   const projectDir = process.env.APP_PROJECT_DIR || process.cwd();
   const contextDir = path.join(projectDir, 'workspace', 'context');
   const summaryPath = path.join(contextDir, 'skills-summary.md');
 
-  if (!fs.existsSync(opencodeSkillsDir)) {
+  if (!fs.existsSync(primarySkillsDir)) {
     console.log('[SkillSync] opencode skills dir not found, skipping skills-summary.md generation');
     return;
   }
 
-  const entries = fs.readdirSync(opencodeSkillsDir, { withFileTypes: true });
-  const lines = [];
-
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const skillMdPath = path.join(opencodeSkillsDir, entry.name, 'SKILL.md');
-    if (!fs.existsSync(skillMdPath)) continue;
-
-    const content = fs.readFileSync(skillMdPath, 'utf-8');
-    const fm = extractFrontmatter(content);
-    const name = fm.name || entry.name;
-    const description = fm.description || '';
-    lines.push(description ? `- ${name}: ${description}` : `- ${name}`);
-  }
-
+  const lines = listPrimarySkills().map((skill) => (skill.description ? `- ${skill.name}: ${skill.description}` : `- ${skill.name}`));
   if (lines.length === 0) {
     console.log('[SkillSync] No skills found, skipping skills-summary.md generation');
     return;

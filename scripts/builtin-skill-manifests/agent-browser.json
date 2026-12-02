@@ -1,5 +1,6 @@
 {
   "name": "agent-browser",
+  "retired": true,
   "versions": [
     {
       "id": "04f5f2d",

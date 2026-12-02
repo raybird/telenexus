@@ -1,5 +1,6 @@
 {
   "name": "web-reading",
+  "retired": false,
   "versions": [
     {
       "id": "718cc8b",

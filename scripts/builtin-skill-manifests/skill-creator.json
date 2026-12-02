@@ -1,5 +1,6 @@
 {
   "name": "skill-creator",
+  "retired": false,
   "versions": [
     {
       "id": "aac9704",

@@ -1,5 +1,6 @@
 {
   "name": "rag-skill",
+  "retired": false,
   "versions": [
     {
       "id": "7e60af6",

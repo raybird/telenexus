@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -51,15 +51,15 @@ function fixture() {
   return { root, source, targets, run, close: () => rmSync(root, { recursive: true }) };
 }
 
+// issue 0032：內建技能改以 symlink 接到專案層（第一個目標），全域層不再放內建技能。
 test('SCN-006 新安裝兩目標不再同步 agent-browser，重跑冪等', () => {
   const f = fixture();
   try {
     f.run();
     f.run();
-    for (const target of f.targets) {
-      assert.equal(existsSync(join(target, 'agent-browser')), false);
-      assert.equal(existsSync(join(target, 'web-reading', 'SKILL.md')), true);
-    }
+    for (const target of f.targets) assert.equal(existsSync(join(target, 'agent-browser')), false);
+    assert.equal(readlinkSync(join(f.targets[0], 'web-reading')), join(f.source, 'web-reading'));
+    assert.equal(existsSync(join(f.targets[1], 'web-reading')), false);
     const index = readFileSync(join(f.targets[0], '..', 'AGENTS.md'), 'utf8');
     assert.doesNotMatch(index, /agent-browser/);
     assert.match(index, /web-reading/);

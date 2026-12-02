@@ -1,5 +1,6 @@
 {
   "name": "scheduler",
+  "retired": false,
   "versions": [
     {
       "id": "f07deef",

@@ -1,5 +1,6 @@
 {
   "name": "memory",
+  "retired": false,
   "versions": [
     {
       "id": "f07deef",

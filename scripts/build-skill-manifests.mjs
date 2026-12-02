@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 從 git 歷史產生每個內建技能歷來版本的 manifest（issue 0032）。
 // sync-skills.mjs 用它認出部署 workspace 裡「沒改過的舊副本」：完全相同就退役，換成指向 /app/skills 的 symlink。
-// 只讀已提交的內容；改了 skills/ 底下的技能，提交後重跑本腳本並提交產物。
+// 只讀已提交的內容；改了 skills/ 底下的技能（含新增、刪除），提交後重跑本腳本並提交產物。
 //
 // 用法：node scripts/build-skill-manifests.mjs [--check]
 //   --check：不寫檔，產物與現有檔案不同時 exit 1
@@ -74,7 +74,9 @@ for (const name of skillNames()) {
     seen.add(key);
     versions.push({ id: commit.slice(0, 7), sourceCommit: commit, ...manifest });
   }
-  outputs.set(`${name}.json`, `${JSON.stringify({ name, versions }, null, 2)}\n`);
+  // HEAD 的 skills/ 已經沒有它：sync-skills 不為它建 link，即使部署的 skills/ 還留著舊目錄。
+  const retired = git(['ls-tree', 'HEAD', '--', `skills/${name}`]).toString().trim() === '';
+  outputs.set(`${name}.json`, `${JSON.stringify({ name, retired, versions }, null, 2)}\n`);
 }
 
 const existing = fs.existsSync(outDir) ? fs.readdirSync(outDir).filter((file) => file.endsWith('.json')) : [];
