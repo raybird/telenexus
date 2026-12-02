@@ -110,7 +110,7 @@ BUNDLE_URL="${GITHUB}/${REPO}/releases/download/${VERSION}/${BUNDLE}"
 ensure_no_conflicts() {
   local conflicts=()
   local path
-  for path in docker-compose.yml .env.example ai-config.example.yaml AGENTS.md skills scripts/install.sh; do
+  for path in docker-compose.yml .env.example ai-config.example.yaml bot/AGENTS.md skills scripts/install.sh; do
     if [[ -e "$path" ]]; then
       conflicts+=("$path")
     fi
@@ -140,9 +140,16 @@ TMP_BUNDLE="$(mktemp -t "${BUNDLE_PREFIX}.XXXXXX.tar.gz")"
 curl -fsSL "$BUNDLE_URL" -o "$TMP_BUNDLE" || abort "無法下載 bundle: ${BUNDLE_URL}"
 
 step "解壓部署檔案..."
+# skills/ 屬於 release，覆蓋時整個換掉：tar 只覆蓋不刪除，bundle 已移除的技能會留在 skills/，
+# 而啟動時的同步會為 skills/ 底下的每個技能建 link（issue 0032）。先確認 bundle 裡有 skills/ 才刪舊的。
+if $FORCE && [[ -e skills || -L skills ]]; then
+  # grep 不加 -q：提早結束會讓 tar 收到 SIGPIPE，在 pipefail 下被當成失敗。
+  tar -tzf "$TMP_BUNDLE" | grep '^[^/]*/skills/' > /dev/null || abort "bundle 裡沒有 skills/，不更新部署檔: ${BUNDLE_URL}"
+  rm -rf skills
+fi
 tar -xzf "$TMP_BUNDLE" --strip-components=1
 rm -f "$TMP_BUNDLE"
-info "部署檔已更新（docker-compose.yml、skills/、AGENTS.md、examples）"
+info "部署檔已更新（docker-compose.yml、skills/、bot/AGENTS.md、examples）"
 
 # --- initialize user state (只在缺少時建立,永不覆蓋) --------------------------
 

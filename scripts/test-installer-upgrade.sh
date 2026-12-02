@@ -62,4 +62,107 @@ if ! grep -q "尚未套用，容器仍是舊版" scripts/install.sh; then
   exit 1
 fi
 
+# --- issue 0032 SCN-009：實際跑一次 --upgrade（本機 bundle、假的 curl／docker、沒有 tty） -------------
+# skills/ 屬於 release，升級時整個換掉：bundle 已移除的技能不能留在部署的 skills/（它會被建成 link）。
+# 使用者狀態（.env、ai-config.yaml、data/、workspace/）不變；舊部署根目錄的 AGENTS.md 不再掛載，留在原處。
+
+if ! grep -q 'bot/AGENTS.md' scripts/install.sh; then
+  echo "FAIL: 衝突清單應改成 bot/AGENTS.md（bot 指引檔的新位置）" >&2
+  exit 1
+fi
+
+repo="$(pwd)"
+sandbox="$(mktemp -d "${TMPDIR:-/tmp}/telenexus-installer.XXXXXX")"
+trap 'rm -rf "$sandbox"' EXIT
+
+# 依 release.yml 的打包步驟組 bundle（不 pin 映像版本，這裡用不到）。
+bundle_root="$sandbox/build/telenexus-docker"
+mkdir -p "$bundle_root/scripts" "$bundle_root/bot"
+cp docker-compose.release.yml "$bundle_root/docker-compose.yml"
+cp .env.example ai-config.example.yaml LICENSE "$bundle_root/"
+cp bot/AGENTS.md "$bundle_root/bot/AGENTS.md"
+cp -R skills "$bundle_root/skills"
+cp scripts/install.sh "$bundle_root/scripts/install.sh"
+tar -czf "$sandbox/bundle.tar.gz" -C "$sandbox/build" telenexus-docker
+
+mkdir -p "$sandbox/bin"
+cat > "$sandbox/bin/curl" <<CURL
+#!/usr/bin/env bash
+# 只接受下載 bundle（-o 目的檔）；其他請求一律失敗，確保測試不碰網路。
+out=""
+while ((\$#)); do
+  if [[ "\$1" == "-o" ]]; then out="\$2"; shift 2; else shift; fi
+done
+[[ -n "\$out" ]] || exit 22
+cp "$sandbox/bundle.tar.gz" "\$out"
+CURL
+cat > "$sandbox/bin/docker" <<DOCKER
+#!/usr/bin/env bash
+echo "docker \$*" >> "$sandbox/docker-calls.log"
+DOCKER
+chmod +x "$sandbox/bin/curl" "$sandbox/bin/docker"
+
+# 舊部署：skills/ 留著 bundle 已經沒有的技能，根目錄還有舊的 AGENTS.md。
+deploy="$sandbox/deploy"
+mkdir -p "$deploy/skills/agent-browser" "$deploy/skills/tao-of-opencode/references" "$deploy/skills/memory" \
+  "$deploy/data" "$deploy/workspace/.opencode/skills/my-skill" "$deploy/scripts"
+echo "legacy" > "$deploy/skills/agent-browser/SKILL.md"
+echo "legacy" > "$deploy/skills/tao-of-opencode/references/x.md"
+echo "old memory" > "$deploy/skills/memory/SKILL.md"
+echo "old compose" > "$deploy/docker-compose.yml"
+echo "OLD BOT GUIDE" > "$deploy/AGENTS.md"
+printf 'TELEGRAM_TOKEN=keep-me\nPUID=1000\nPGID=1000\n' > "$deploy/.env"
+echo "model: keep-me" > "$deploy/ai-config.yaml"
+echo "db" > "$deploy/data/moltbot.db"
+echo "user skill" > "$deploy/workspace/.opencode/skills/my-skill/SKILL.md"
+cp scripts/install.sh "$deploy/scripts/install.sh"
+
+user_state() {
+  (cd "$deploy" && find .env ai-config.yaml data workspace AGENTS.md -type f -print0 | sort -z | xargs -0 sha256sum)
+}
+before="$(user_state)"
+
+if ! (cd "$deploy" && PATH="$sandbox/bin:$PATH" setsid -w bash "$repo/scripts/install.sh" --upgrade --version v9.9.9 \
+  > "$sandbox/install.log" 2>&1 < /dev/null); then
+  echo "FAIL: 本機 bundle 的 --upgrade 失敗：" >&2
+  cat "$sandbox/install.log" >&2
+  exit 1
+fi
+
+if ! diff -r "$bundle_root/skills" "$deploy/skills" > "$sandbox/skills.diff"; then
+  echo "FAIL: 升級後 skills/ 要與 bundle 完全相同（bundle 已移除的技能不能留下）：" >&2
+  cat "$sandbox/skills.diff" >&2
+  exit 1
+fi
+
+if ! cmp -s bot/AGENTS.md "$deploy/bot/AGENTS.md"; then
+  echo "FAIL: 升級後要有 bot/AGENTS.md（compose 掛載來源）" >&2
+  exit 1
+fi
+
+if [[ "$(user_state)" != "$before" ]]; then
+  echo "FAIL: .env、ai-config.yaml、data/、workspace/ 與舊的 AGENTS.md 都不能被改動" >&2
+  diff <(echo "$before") <(user_state) >&2 || true
+  exit 1
+fi
+
+if ! grep -q "docker compose up -d --force-recreate" "$sandbox/docker-calls.log"; then
+  echo "FAIL: 沒有 tty 的 --upgrade 應以預設值繼續重建容器" >&2
+  exit 1
+fi
+
+# bundle 裡沒有 skills/（打包出錯）：中止，不刪部署原有的 skills/。
+rm -rf "$bundle_root/skills"
+tar -czf "$sandbox/bundle.tar.gz" -C "$sandbox/build" telenexus-docker
+skills_before="$(cd "$deploy" && find skills -type f -print0 | sort -z | xargs -0 sha256sum)"
+if (cd "$deploy" && PATH="$sandbox/bin:$PATH" setsid -w bash "$repo/scripts/install.sh" --upgrade --version v9.9.9 \
+  > "$sandbox/install-broken.log" 2>&1 < /dev/null); then
+  echo "FAIL: bundle 沒有 skills/ 時 --upgrade 應中止" >&2
+  exit 1
+fi
+if [[ "$(cd "$deploy" && find skills -type f -print0 | sort -z | xargs -0 sha256sum)" != "$skills_before" ]]; then
+  echo "FAIL: bundle 沒有 skills/ 時不能刪掉部署原有的 skills/" >&2
+  exit 1
+fi
+
 echo "installer upgrade checks passed"

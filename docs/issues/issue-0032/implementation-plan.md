@@ -258,8 +258,14 @@
 - 驗收編號：SCN-009（責任）、SCN-008（支援）
 - 完成判準：`npm run test:installer` 先以新案例取得紅燈（殘留目錄還在），改完後 exit 0。
 - 驗證：安裝器測試是外迴圈，單迴圈合併：安裝器沒有另外的單元層。
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-02）
 - 證據：
+  - 產出：`scripts/install.sh` 衝突清單的 `AGENTS.md` 改為 `bot/AGENTS.md`；`--force`（`--upgrade` 隱含）且已有 `skills/` 時，先以 `tar -tzf` 確認 bundle 含 `skills/`，再 `rm -rf skills`、解壓。條件用 `$FORCE` 而不只 `--upgrade`：`--force` 的說明本來就是覆蓋部署檔（含 `skills/`），兩者行為一致。
+  - 測試：`scripts/test-installer-upgrade.sh` 新增實際升級：依 `release.yml` 的打包步驟組本機 bundle，PATH 前面放假的 `curl`（只會複製 bundle）與 `docker`（只記錄呼叫），以 `setsid -w` 執行、沒有 tty。舊部署的 `skills/` 含 `agent-browser`、`tao-of-opencode`，根目錄有舊 `AGENTS.md`。檢查升級後 `diff -r` bundle 的 `skills/` 與部署的 `skills/` 相同、`bot/AGENTS.md` 存在、`.env`／`ai-config.yaml`／`data/`／`workspace/`／舊 `AGENTS.md` 的 sha256 不變、沒有 tty 時照預設呼叫 `docker compose up -d --force-recreate`；另一個案例是 bundle 沒有 `skills/` 時中止且部署的 `skills/` 不變。
+  - 紅燈：改 `install.sh` 前，衝突清單檢查失敗；略過該檢查時，升級案例失敗於 `Only in …/deploy/skills: agent-browser`、`tao-of-opencode`。
+  - 實作中的缺陷：第一版以 `tar -tzf … | grep -q` 檢查，在 `set -o pipefail` 下 `grep -q` 提早結束讓 `tar` 收到 SIGPIPE，正常的 bundle 也被判定沒有 `skills/`；改成 `grep … > /dev/null`。
+  - 綠燈：`npm run test:installer` 輸出 `installer upgrade checks passed`。變異檢查：拿掉 bundle 內容檢查 → `bundle 沒有 skills/ 時 --upgrade 應中止` 失敗。
+  - `npm run test`：`# tests 1015`、`# pass 1015`、`# fail 0`，測試檔 111 個。
 
 ### Phase 5 — 實地驗證、常青文件與交付檢查
 
