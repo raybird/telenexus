@@ -26,7 +26,7 @@ Memoria 2.0.0（engines `node >=22.16`）拿掉了 better-sqlite3 原生模組�
 
 ## 現況
 
-**現行 review**: review-4b40d77.md
+**現行 review**: review-b85a0f9.md
 
 ## 涉及檔案
 
@@ -100,9 +100,10 @@ Memoria 2.0.0（engines `node >=22.16`）拿掉了 better-sqlite3 原生模組�
 | 2026-12-09 | 建立 GitHub issue #33 與 issue 文件；top_k、交付方式、實機驗證照建議答案決定；AC-1～AC-4 核准 |
 | 2026-12-09 | 本機獨立審查 review-4b40d77 判定 PASS（無 MUST FIX、無 SHOULD FIX，NICE TO HAVE 5 項待使用者決定） |
 | 2026-12-09 | 使用者選修 N1（警告印兩次）、N2（busy timeout 測試）、N4（文件措辭），N3、N5 不處理；PASS 隨之失效，送增量覆審 |
+| 2026-12-09 | 增量覆審 review-b85a0f9 判定 PASS（無 MUST FIX、SHOULD FIX、NICE TO HAVE），N1、N2、N4 確認修好 |
 
 ---
 **建立日期**: 2026-12-09  
 **分級**: Small — 一行版本、一個函式改連線方式、一處參數上限，其餘是測試與文件  
 **風險**: Medium — 2.0.0 與 entrypoint、向量腳本、正式資料的組合未實測；正式部署不在範圍內，備份可還原\
-**狀態**: 待審查
+**狀態**: 已完成
