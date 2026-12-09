@@ -108,7 +108,8 @@ export function stripFunctionWords(query: string): string {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-// 以下複製自 Memoria 1.36.1 的 tokenizeQuery(src/core/utils.ts)。Memoria 改了切法時要跟著改,
+// 以下複製自 Memoria 1.36.1 的 tokenizeQuery(src/core/utils.ts),2026-12-09 核對與 2.0.0 逐行相同。
+// Memoria 改了切法時要跟著改,
 // 否則這裡算的 token 與 confidence 背後的 token 對不上。
 // 片假名、漢字(含擴充 A)與韓文音節算詞;平假名是分隔符,否則語尾會蓋過內容詞。
 const CJK_WORD_RANGE = '\\u30a0-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7a3';

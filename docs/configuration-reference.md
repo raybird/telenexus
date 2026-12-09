@@ -1,6 +1,6 @@
 # Configuration Reference
 
-最後驗證日期：2026-12-09（Memoria 召回的 `MEMORIA_RECALL_TOP_K`，issue 0033）；2026-11-17（model 切換與模型面板兩節，issue 0030）；2026-11-12（OpenCode 網頁閱讀一節，issue 0024）；其餘各節見各自的日期。
+最後驗證日期：2026-12-09（Memoria 召回的 `MEMORIA_RECALL_TOP_K` 與斷詞來源，issue 0033）；2026-11-17（model 切換與模型面板兩節，issue 0030）；2026-11-12（OpenCode 網頁閱讀一節，issue 0024）；其餘各節見各自的日期。
 
 ## OpenCode 網頁閱讀與工作專屬 MCP
 
@@ -239,7 +239,7 @@ MEMORIA_VECTOR_BATCH_PAUSE_MS=1000
   - 已知限制：
     - 兩個一般詞碰巧同時出現，例如「小時」，仍會注入。
     - 只看 Memoria 回傳的前 200 字 snippet。
-    - token 的切法複製自 Memoria 1.28.1，升級 Memoria 時要確認切法沒變。
+    - token 的切法複製自 Memoria 1.36.1，2026-12-09 核對與 2.0.0 逐行相同；升級 Memoria 時要確認切法沒變。
     - 拿掉功能詞後只剩 1 個內容 token 的問句，例如只問一個英文名稱或一個 2 字詞，在字面路由上一律不注入。
     - 只拿掉中文的疑問詞與虛詞；英文的 what、how、the 等照樣算 token。
     - 設為 `0` 只停用注入判準，送出的問句仍然會改寫，所以只改這個設定無法完全回到 issue 0019 之前的行為。
