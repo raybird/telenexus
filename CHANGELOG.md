@@ -2,6 +2,25 @@
 
 > 更早的版本歷史見 [GitHub Releases](https://github.com/raybird/telenexus/releases) 與 git log。
 
+## 2.43.0 — 2026-12-09
+
+### memoria 映像升級到 Memoria 2.0.0（#33）
+
+- telenexus-memoria 映像內的 Memoria 從 1.36.1 升到 2.0.0。2.0.0 改用 Node 內建的 `node:sqlite`，不再有 better-sqlite3 原生模組。
+- 本機語意索引的背景工作改用 `node:sqlite` 讀 `sessions.db`。沒改的話，升級後每一輪索引都會失敗（`MODULE_NOT_FOUND`），新的聊天記憶不再進語意索引，聊天仍照常回覆，不容易發現。
+- `MEMORIA_RECALL_TOP_K` 超過 100 時改送 100，並記一行 `recall_top_k_clamped` 警告。Memoria 1.41.1 起會以 400 拒絕超過 100 的 `top_k`，每次召回都會失敗。
+- 同一個查詢的召回結果，組成可能和以前不同：Memoria 1.37 起會把成對的 `note-`／`noteev-` 筆記合成一筆，再補滿 `top_k`。
+
+### 升級注意
+
+- 升級前先備份 volume `<專案名>_memoria_data`。資料相容，不需要 migration，`sessions.db` 照原樣讀寫。
+- 向量庫 `vectors.db` 維持原本的模式，不會切換成 WAL。
+- 主映像沒有變動。
+- 驗證：
+  - build、1023 項測試與 lint 通過。
+  - 新的 memoria 映像接上正式資料的副本實跑：服務、召回與語意索引都正常，向量庫沒有排程記憶。只改版本、沒修索引程式的對照組映像，索引確實失敗。
+  - 本機獨立審查兩輪，皆 PASS。
+
 ## 2.42.0 — 2026-12-02
 
 ### 內建技能跟著映像更新（#32）
