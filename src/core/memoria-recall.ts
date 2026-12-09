@@ -131,7 +131,7 @@ function getRecallMinConfidence(): number {
 export class MemoriaRecallClient {
   private readonly endpoint: string;
   private readonly timeoutMs: number;
-  private readonly topK: number;
+  readonly topK: number;
   private readonly project: string;
 
   constructor(options?: {
@@ -439,7 +439,7 @@ export function getMemoriaRecallClient(): MemoriaRecallClient | null {
     _singleton = new MemoriaRecallClient();
     logger.info('initialized', {
       endpoint: getRecallEndpoint(),
-      topK: getRecallTopK(),
+      topK: _singleton.topK,
       timeoutMs: getRecallTimeoutMs(),
       minConfidence: getRecallMinConfidence()
     });

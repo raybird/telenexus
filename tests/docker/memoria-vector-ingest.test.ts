@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -232,6 +232,68 @@ test('loadExcludedNames reads sessions.db through node:sqlite without the experi
       { encoding: 'utf8' }
     );
     assert.notEqual(missing.status, 0, 'a missing sessions.db must fail, not be created');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// node:sqlite 預設不等鎖(review-4b40d77 N2):memoria serve 正在寫入時,沒設 timeout 會立刻
+// "database is locked"。另一個程序持有排他鎖約 1 秒,讀取要等它放開後成功。
+test('loadExcludedNames waits for another process to release its lock', async () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'memoria-excluded-lock-'));
+  try {
+    mkdirSync(path.join(home, '.memory'));
+    const dbPath = path.join(home, '.memory/sessions.db');
+    execFileSync(process.execPath, [
+      '--no-warnings',
+      '--input-type=module',
+      '-e',
+      `import { DatabaseSync } from 'node:sqlite';
+       const db = new DatabaseSync(process.argv[1]);
+       db.exec(process.argv[2]);
+       db.close();`,
+      dbPath,
+      EXCLUDED_FIXTURE_SQL
+    ]);
+    const locker = spawn(
+      process.execPath,
+      [
+        '--no-warnings',
+        '--input-type=module',
+        '-e',
+        `import { DatabaseSync } from 'node:sqlite';
+         const db = new DatabaseSync(process.argv[1]);
+         db.exec('BEGIN EXCLUSIVE');
+         console.log('locked');
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+         db.exec('COMMIT');
+         db.close();`,
+        dbPath
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] }
+    );
+    const exited = new Promise((resolve) => locker.once('exit', resolve));
+    await new Promise<void>((resolve, reject) => {
+      locker.stdout.on('data', (chunk: Buffer) => {
+        if (chunk.toString().includes('locked')) resolve();
+      });
+      locker.once('exit', () => reject(new Error('locker exited before taking the lock')));
+    });
+    const run = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `const m = await import(process.argv[1]);
+         console.log(JSON.stringify([...m.loadExcludedNames(process.argv[2])].sort()));`,
+        moduleUrl,
+        home
+      ],
+      { encoding: 'utf8' }
+    );
+    await exited;
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), EXCLUDED_FIXTURE_NAMES);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

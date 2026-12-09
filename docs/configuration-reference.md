@@ -229,7 +229,7 @@ MEMORIA_VECTOR_BATCH_PAUSE_MS=1000
 - Compose 對整個 Memoria 容器設定 0.5 CPU／4 GiB 上限，CPU 配額等於單一核心約 50%，涵蓋 HTTP、查詢與索引程序；不是主機總 CPU 的 50%。這是時間區間內的用量上限，瞬間排程仍可能有短暫波動。
 - `/data/.memory/vector-ingest-progress.json` 記錄當輪總量、已完成與跳過數，不含記憶正文。重啟會核對向量庫中的 kind／text，跳過已成功保存且內容未變的實體；中途失敗不提交整輪游標，重試仍保留各批已完成的向量。更換模型時需重建向量庫，不能沿用文字相同的舊模型向量。
 - 全量／增量索引就緒後，執行 `docker compose exec -e LIBSQL_URL=file:/data/.memory/vectors.db memoria memoria doctor --json`，確認向量覆蓋率 `missing=0`；再用 `mode:vector` 驗證路由出現 `vector` 或 `hybrid_vector`。無關問句走 `keyword` 是正常結果，代表沒有足夠接近的語意結果。`exec` 不會自動繼承 entrypoint 對子程序補上的環境值，因此需明確傳入向量路徑。健康端點通過只證明 HTTP／SQLite 可用。
-- `MEMORIA_RECALL_TOP_K`（預設 `5`，範圍 1～100）：每次召回向 Memoria 要的筆數。Memoria 1.41.1 起 `top_k` 超過 100 會回 400，所以超過 100 時改送 100，並記一行 `recall_top_k_clamped` 警告；不是正整數時用預設值 5。
+- `MEMORIA_RECALL_TOP_K`（預設 `5`，範圍 1～100）：每次召回向 Memoria 要的筆數。Memoria 1.41.1 起 `top_k` 超過 100 會回 400，所以超過 100 時改送 100，並記一行 `recall_top_k_clamped` 警告；解析不出正整數時用預設值 5（例如 `1.5` 取整數部分送 1）。
 - `MEMORIA_RECALL_MIN_CONFIDENCE`（預設 `0.2`，範圍 0～1，`0` = 停用整個注入判準）：召回結果要同時符合兩個條件才注入 prompt，否則改用本機語意摘要（2026-10-21 起，issue 0019）：
   - `confidence` 不低於此值。
   - 第一筆 snippet 至少含 2 個問句裡的內容 token；純數字的 token 不算。

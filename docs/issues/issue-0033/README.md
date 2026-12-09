@@ -82,6 +82,11 @@ Memoria 2.0.0（engines `node >=22.16`）拿掉了 better-sqlite3 原生模組�
    - 交付檢查：`npm run build` exit 0；`npm run lint` exit 0；`npm run test` exit 0，`# tests 1021`、`# pass 1021`，`tests/` 下 112 個測試檔（多 1 個）。改過的 `.mjs` 與測試檔以 prettier 格式化。
    - 影響分析：`gitnexus_impact` 對 `loadExcludedNames`、`getRecallTopK` 都是 LOW，呼叫者與 grep 一致（`main`；client constructor 與 `getMemoriaRecallClient`）。`detect_changes` 另外標了 `ingestEntities`、`integerOption`，只是行號位移，`git diff` 確認內容沒動。
    - 精煉：no-op。
+   - 審查建議修正（review-4b40d77，2026-12-09，使用者選 N1、N2、N4）：
+     - N1：`getMemoriaRecallClient()` 的 `initialized` log 改用 client 已算好的 `topK`，不再呼叫第二次 `getRecallTopK()`。新增子程序測試，在 `MEMORIA_RECALL_TOP_K=200` 時數 stderr 的 `recall_top_k_clamped`：修改前 `expected: 1`、`actual: 2`，修改後 1 行，`initialized` 的 log 是 `topK=100`。
+     - N2：新增 `loadExcludedNames` 等鎖測試，另一個程序以 `BEGIN EXCLUSIVE` 持鎖約 1 秒，讀取要在放開後成功。把 `timeout` 改成 0 時這支失敗（`database is locked`），還原後通過。
+     - N4：`docs/configuration-reference.md` 與 `.env.example` 的「不是正整數時用 5」改成「解析不出正整數時用 5」，並註明 `1.5` 會送 1。
+     - 交付檢查重跑：`npm run build`、`npm run lint` exit 0；`npm run test` exit 0，`# tests 1023`、`# pass 1023`（多 2 支），`tests/` 下 112 個測試檔。
 
 ## Gate 豁免紀錄
 
@@ -94,9 +99,10 @@ Memoria 2.0.0（engines `node >=22.16`）拿掉了 better-sqlite3 原生模組�
 | 2026-12-09 | Memoria session 通知 2.0.0 已發布；比對兩版套件發現 `loadExcludedNames()` 會壞，回報 Memoria session 並更正它對 `LIBSQL_URL` 的前提 |
 | 2026-12-09 | 建立 GitHub issue #33 與 issue 文件；top_k、交付方式、實機驗證照建議答案決定；AC-1～AC-4 核准 |
 | 2026-12-09 | 本機獨立審查 review-4b40d77 判定 PASS（無 MUST FIX、無 SHOULD FIX，NICE TO HAVE 5 項待使用者決定） |
+| 2026-12-09 | 使用者選修 N1（警告印兩次）、N2（busy timeout 測試）、N4（文件措辭），N3、N5 不處理；PASS 隨之失效，送增量覆審 |
 
 ---
 **建立日期**: 2026-12-09  
 **分級**: Small — 一行版本、一個函式改連線方式、一處參數上限，其餘是測試與文件  
 **風險**: Medium — 2.0.0 與 entrypoint、向量腳本、正式資料的組合未實測；正式部署不在範圍內，備份可還原\
-**狀態**: 審查通過（review-4b40d77）
+**狀態**: 待審查
