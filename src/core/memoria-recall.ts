@@ -103,8 +103,14 @@ function getRecallMode(): 'hybrid' | 'vector' {
   return process.env.MEMORIA_RECALL_MODE?.trim().toLowerCase() === 'vector' ? 'vector' : 'hybrid';
 }
 
+/** Memoria 1.41.1 起 /v1/recall 的 top_k 超過 100 回 400(issue 0033),每次召回都會失敗。 */
+const MAX_RECALL_TOP_K = 100;
+
 function getRecallTopK(): number {
-  return parsePositiveInt(process.env.MEMORIA_RECALL_TOP_K, 5);
+  const configured = parsePositiveInt(process.env.MEMORIA_RECALL_TOP_K, 5);
+  if (configured <= MAX_RECALL_TOP_K) return configured;
+  logger.warn('recall_top_k_clamped', { configured, used: MAX_RECALL_TOP_K });
+  return MAX_RECALL_TOP_K;
 }
 
 /**

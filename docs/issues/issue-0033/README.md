@@ -48,7 +48,7 @@ Memoria 2.0.0（engines `node >=22.16`）拿掉了 better-sqlite3 原生模組�
 
 - **核准日期**: 2026-12-09
 - **核准來源**: 規劃依據：使用者 2026-12-09 同意開 issue（「好可以」），並以 AskUserQuestion 回答 top_k「夾到 100」、交付「分支＋本機獨立審查」、實機驗證「隔離容器＋正式資料副本」（都是建議答案）。使用者同日對 AC-1～AC-4 草案（含 AC-2 的警告、AC-3 不印 ExperimentalWarning）回答「核准」。
-- **核准 commit**: 待提交
+- **核准 commit**: 119e34b
 
 ## 風險與首要驗證
 
@@ -60,10 +60,24 @@ Memoria 2.0.0（engines `node >=22.16`）拿掉了 better-sqlite3 原生模組�
 
 ## 實作與驗證步驟
 
-1. 📝 **AC-1：分支映像接正式資料副本（首要驗證）** — 產出：Dockerfile 改 2.0.0、`loadExcludedNames()` 改用 `node:sqlite`，建分支映像與對照組映像，跑 AC-1。相依：無。完成判準：修好組全部通過、對照組 `lastError` 非 `null`。
-2. 📝 **AC-3：ingest 單元測試改用 node:sqlite** — 產出：`tests/docker/memoria-vector-ingest.test.ts` 改用 `node:sqlite`；確認 stderr 沒有 ExperimentalWarning。相依：步驟 1。完成判準：測試通過，映像內執行 stderr 乾淨。
-3. 📝 **AC-2：top_k 夾到 100** — 產出：`src/core/memoria-recall.ts` 與測試。相依：無。完成判準：先紅後綠。
-4. 📝 **AC-4 與交付檢查** — 產出：文件更新；`npm run build`、`npm run test`、`npm run lint`。相依：步驟 1～3。完成判準：三項命令 exit 0、`# tests` 與測試檔數相稱。
+1. ✅ **AC-1：分支映像接正式資料副本（首要驗證）** — 產出：Dockerfile 改 2.0.0、`loadExcludedNames()` 改用 `node:sqlite`，建分支映像與對照組映像，跑 AC-1。相依：無。完成判準：修好組全部通過、對照組 `lastError` 非 `null`。
+   - 方法（2026-12-09）：分支映像 `telenexus-memoria:issue33`；對照組映像用 main 版的 `memoria-vector-ingest.mjs`、同一份 2.0.0 Dockerfile 建出。以 `node:22-slim` 把 `runtelenexus_memoria_data` 唯讀掛載、`cp -a` 到兩個暫存 volume，`PRAGMA quick_check` 兩個庫都是 ok。容器套用 compose 的 memoria 設定：`--network none`、`--init`、`--read-only`、`--tmpfs /tmp`、`no-new-privileges`、`--cap-drop ALL`、`--cpus 0.5`、`--memory 4g`，向量相關 env 與 compose 預設相同，不發佈 port。查詢都在容器內以 `docker exec` 打 `127.0.0.1:3917`。驗完刪除容器、暫存 volume 與對照組映像，正式部署的 memoria 容器全程 healthy。
+   - 修好組：`memoria --version` 是 `2.0.0`（Node v22.23.5），`/v1/health` 回 `ok: true`。啟動後第一輪向量工作（沒有新記憶，只跑清理）`lastError: null`。經 `/v1/remember` 寫入一筆合成記憶（scope `user:issue33test`）後，下一輪 `entities: 4`、`lastError: null`、`lastSuccessAt` 晚於寫入時間。向量庫 105 列，其中排程 session、記憶節點與決策 0 列（`sessions.db` 有 2,571 個排程 session、5,366 個排除名稱），合成記憶 2 列。`/v1/recall` 以 `mode: vector`、該 scope 查「藍鯨燈塔 維修」回 200、1 筆、`route_mode: hybrid_vector`，第一筆含查詢詞。
+   - 對照組：第一輪 `phase: error`、`lastError: "embedding failed; cursor retained"`；在容器內直接執行 ingest 腳本，輸出 `[memoria-vector] ingest failed (MODULE_NOT_FOUND)`。
+   - 附帶確認：同一個修好組對 `/v1/recall` 送 `top_k: 200` 回 400，AC-2 的上限確實需要。
+2. ✅ **AC-3：ingest 單元測試改用 node:sqlite** — 產出：`tests/docker/memoria-vector-ingest.test.ts` 改用 `node:sqlite`；確認 stderr 沒有 ExperimentalWarning。相依：步驟 1。完成判準：測試通過，映像內執行 stderr 乾淨。
+   - `excludedVectorNames()` 的測試改用 `node:sqlite` 的 `:memory:` 庫。新增 `loadExcludedNames` 測試：在子程序裡讀暫存的 `sessions.db`，結果正確、stderr 不含 `SQLite`、其他 ExperimentalWarning 照常輸出，`sessions.db` 不存在時失敗而不是建出空庫。`npx tsx --test tests/docker/memoria-vector-ingest.test.ts`：8 支全過。
+   - 紅燈：換回 main 版的 ingest 腳本，新測試失敗（沒有匯出 `loadExcludedNames`）；把濾網那行拿掉，新測試也失敗（stderr 出現 SQLite 的警告）。兩次都已還原。
+   - 映像內：修好組直接執行 ingest 腳本，stdout 是 `{"ok":true,...}`，stderr 0 位元組。
+   - `loadSqlite()` 在函式裡才裝濾網、以 `process.getBuiltinModule` 載入，因為 `memoria-vector-recall.mjs` 也會 import 這個模組，不讓它多載入 `node:sqlite`。
+3. ✅ **AC-2：top_k 夾到 100** — 產出：`src/core/memoria-recall.ts` 與 `tests/memoria-recall-top-k.test.ts`。相依：無。完成判準：先紅後綠。
+   - 測試以本機 HTTP 伺服器攔截 `/v1/recall` 的 body：200、101 送出 100；1、37、100 照原值；未設、0、-3、abc 送 5。
+   - 紅燈（修改前）：`expected: 100`、`actual: 200`，3 支中 1 支失敗。綠燈：3 支全過，log 有 `[MemoriaRecall] WARN recall_top_k_clamped configured=200 used=100`。
+4. ✅ **AC-4 與交付檢查** — 產出：文件更新；`npm run build`、`npm run test`、`npm run lint`。相依：步驟 1～3。完成判準：三項命令 exit 0、`# tests` 與測試檔數相稱。
+   - 文件：`docs/configuration-reference.md` 的 Memoria 召回一節新增 `MEMORIA_RECALL_TOP_K` 的範圍與夾值說明，檔首最後驗證日期加上本節；`.env.example` 加一行註解。沒有宣稱正式部署已升級。
+   - 交付檢查：`npm run build` exit 0；`npm run lint` exit 0；`npm run test` exit 0，`# tests 1021`、`# pass 1021`，`tests/` 下 112 個測試檔（多 1 個）。改過的 `.mjs` 與測試檔以 prettier 格式化。
+   - 影響分析：`gitnexus_impact` 對 `loadExcludedNames`、`getRecallTopK` 都是 LOW，呼叫者與 grep 一致（`main`；client constructor 與 `getMemoriaRecallClient`）。`detect_changes` 另外標了 `ingestEntities`、`integerOption`，只是行號位移，`git diff` 確認內容沒動。
+   - 精煉：no-op。
 
 ## Gate 豁免紀錄
 
@@ -80,4 +94,4 @@ Memoria 2.0.0（engines `node >=22.16`）拿掉了 better-sqlite3 原生模組�
 **建立日期**: 2026-12-09  
 **分級**: Small — 一行版本、一個函式改連線方式、一處參數上限，其餘是測試與文件  
 **風險**: Medium — 2.0.0 與 entrypoint、向量腳本、正式資料的組合未實測；正式部署不在範圍內，備份可還原\
-**狀態**: 待實作
+**狀態**: 待審查

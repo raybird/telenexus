@@ -1,5 +1,4 @@
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -23,7 +22,7 @@ const EXCLUDED_NAMES_SQL = `
   SELECT 'decision:' || e.id FROM events e JOIN sessions s ON s.id = e.session_id
    WHERE e.event_type = 'DecisionMade' AND s.scope LIKE @scope`;
 
-/** 向量庫中不該出現的名稱:排程 session、它們的記憶節點與決策。db 是 better-sqlite3。 */
+/** 向量庫中不該出現的名稱:排程 session、它們的記憶節點與決策。db 是 node:sqlite 的 DatabaseSync。 */
 export function excludedVectorNames(db) {
   return new Set(
     db
@@ -33,11 +32,35 @@ export function excludedVectorNames(db) {
   );
 }
 
-function loadExcludedNames(home, packageRoot = PACKAGE_ROOT) {
-  const Database = createRequire(path.join(packageRoot, 'package.json'))('better-sqlite3');
-  const db = new Database(path.join(home, '.memory/sessions.db'), {
-    readonly: true,
-    fileMustExist: true
+// 與 Memoria 2.0.0 skills/memoria-memory-sync/scripts/sqlite.mjs 相同:node:sqlite 預設不等鎖,
+// 撞到 memoria serve 的寫入會立刻 "database is locked"。
+const SESSIONS_DB_TIMEOUT_MS = 5000;
+
+/**
+ * Memoria 2.0.0 拿掉了 better-sqlite3,改用 Node 內建的 node:sqlite。Node 22 載入它會印
+ * ExperimentalWarning,所以先只濾掉這一條再載入;這也是用 getBuiltinModule 而不是靜態 import 的原因
+ * (靜態 import 會比濾網先執行,而 memoria-vector-recall.mjs 也會 import 本模組)。
+ */
+function loadSqlite() {
+  const emitWarning = process.emitWarning;
+  process.emitWarning = function (warning, ...rest) {
+    const opt = rest[0];
+    const type =
+      typeof opt === 'string'
+        ? opt
+        : opt?.type || (warning instanceof Error ? warning.name : undefined);
+    const message = warning instanceof Error ? warning.message : String(warning);
+    if (type === 'ExperimentalWarning' && message.includes('SQLite')) return;
+    return emitWarning.call(this, warning, ...rest);
+  };
+  return process.getBuiltinModule('node:sqlite');
+}
+
+export function loadExcludedNames(home) {
+  const { DatabaseSync } = loadSqlite();
+  const db = new DatabaseSync(path.join(home, '.memory/sessions.db'), {
+    readOnly: true,
+    timeout: SESSIONS_DB_TIMEOUT_MS
   });
   try {
     return excludedVectorNames(db);

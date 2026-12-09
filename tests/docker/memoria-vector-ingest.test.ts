@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -169,27 +172,68 @@ test('excluded memories are never embedded and their old vectors are removed', a
   assert.deepEqual([...db.keys()].sort(), ['session:chat-new', 'session:chat-old']);
 });
 
+const EXCLUDED_FIXTURE_SQL = `
+  CREATE TABLE sessions (id TEXT PRIMARY KEY, scope TEXT);
+  CREATE TABLE memory_nodes (id TEXT PRIMARY KEY, scope TEXT);
+  CREATE TABLE events (id TEXT PRIMARY KEY, session_id TEXT, event_type TEXT);
+  INSERT INTO sessions VALUES ('s1', 'scheduler:42'), ('s2', 'user:42'), ('s3', NULL);
+  INSERT INTO memory_nodes VALUES ('n1', 'scheduler:42'), ('n2', 'user:42'), ('n3', 'project:x');
+  INSERT INTO events VALUES ('e1', 's1', 'DecisionMade'), ('e2', 's1', 'UserMessage'),
+                            ('e3', 's2', 'DecisionMade');
+`;
+const EXCLUDED_FIXTURE_NAMES = ['decision:e1', 'mem_node:n1', 'session:s1'];
+
 test('excluded names cover scheduler sessions, their memory nodes and decisions only', async () => {
   const { excludedVectorNames } = await import(moduleUrl);
-  const { default: Database } = await import('better-sqlite3');
-  const db = new Database(':memory:');
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
   try {
-    db.exec(`
-      CREATE TABLE sessions (id TEXT PRIMARY KEY, scope TEXT);
-      CREATE TABLE memory_nodes (id TEXT PRIMARY KEY, scope TEXT);
-      CREATE TABLE events (id TEXT PRIMARY KEY, session_id TEXT, event_type TEXT);
-      INSERT INTO sessions VALUES ('s1', 'scheduler:42'), ('s2', 'user:42'), ('s3', NULL);
-      INSERT INTO memory_nodes VALUES ('n1', 'scheduler:42'), ('n2', 'user:42'), ('n3', 'project:x');
-      INSERT INTO events VALUES ('e1', 's1', 'DecisionMade'), ('e2', 's1', 'UserMessage'),
-                                ('e3', 's2', 'DecisionMade');
-    `);
-    assert.deepEqual([...excludedVectorNames(db)].sort(), [
-      'decision:e1',
-      'mem_node:n1',
-      'session:s1'
-    ]);
+    db.exec(EXCLUDED_FIXTURE_SQL);
+    assert.deepEqual([...excludedVectorNames(db)].sort(), EXCLUDED_FIXTURE_NAMES);
   } finally {
     db.close();
+  }
+});
+
+// Memoria 2.0.0 拿掉了 better-sqlite3(issue 0033):讀 sessions.db 要用 node:sqlite,且不能在 stderr 印出
+// Node 22 的 SQLite ExperimentalWarning。在子程序裡跑,才看得到模組自己載入 node:sqlite 時的 stderr。
+test('loadExcludedNames reads sessions.db through node:sqlite without the experimental warning', async () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'memoria-excluded-'));
+  try {
+    mkdirSync(path.join(home, '.memory'));
+    const dbPath = path.join(home, '.memory/sessions.db');
+    execFileSync(process.execPath, [
+      '--no-warnings',
+      '--input-type=module',
+      '-e',
+      `import { DatabaseSync } from 'node:sqlite';
+       const db = new DatabaseSync(process.argv[1]);
+       db.exec(process.argv[2]);
+       db.close();`,
+      dbPath,
+      EXCLUDED_FIXTURE_SQL
+    ]);
+    const script = `const m = await import(process.argv[1]);
+      console.log(JSON.stringify([...m.loadExcludedNames(process.argv[2])].sort()));
+      process.emitWarning('other warnings still pass', 'ExperimentalWarning');`;
+    const run = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', script, moduleUrl, home],
+      { encoding: 'utf8' }
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), EXCLUDED_FIXTURE_NAMES);
+    assert.doesNotMatch(run.stderr, /SQLite/);
+    assert.match(run.stderr, /other warnings still pass/);
+
+    const missing = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', script, moduleUrl, path.join(home, 'absent')],
+      { encoding: 'utf8' }
+    );
+    assert.notEqual(missing.status, 0, 'a missing sessions.db must fail, not be created');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
 });
 
