@@ -1,0 +1,83 @@
+# Issue 0033 - memoria 映像升級到 Memoria 2.0.0：向量 ingest 改用 node:sqlite、MEMORIA_RECALL_TOP_K 夾到 100 (Small)
+
+GitHub：[#33](https://github.com/raybird/telenexus/issues/33)
+
+## 概述
+
+Memoria 2.0.0（engines `node >=22.16`）拿掉了 better-sqlite3 原生模組，改用 Node 內建的 `node:sqlite`。telenexus-memoria 映像（`docker/memoria.Dockerfile`）目前釘在 1.36.1。2026-12-09 Memoria session 通知可以升級，同日比對 1.36.1 與 2.0.0 的 npm 套件，結果如下。
+
+直接改版本會壞的地方：`docker/memoria-vector-ingest.mjs` 的 `loadExcludedNames()` 從 Memoria 套件目錄 `require('better-sqlite3')` 讀 `sessions.db`，用來把排程 session 排除在向量庫之外。2.0.0 的 dependencies 只剩 `commander`、`zod`，這一步會丟出 `Cannot find module`，entrypoint 只記 `[memoria-vector] indexing failed; cursor retained`（不轉送子程序的 stderr），新的聊天記憶從此不進語意索引，聊天仍會回覆，不容易發現。
+
+另一處：Memoria 1.41.1 起 `/v1/recall` 的 `top_k` 必須是 1～100 的整數，否則回 400。`MEMORIA_RECALL_TOP_K` 只檢查是正整數，設成超過 100 時每次召回都會失敗。
+
+已確認不受影響（2026-12-09 比對兩版套件，並經 Memoria session 查證原始碼）：
+
+- Memoria 執行 `MEMORIA_VECTOR_RECALL_CMD` 的方式兩版相同（`spawnSync(process.execPath, [script])`）。
+- `skills/memoria-vector` 的 `deps.mjs`、`embed.mjs`、`package-lock.json` 兩版相同，建置時預熱的 embedding 模型不變。
+- entrypoint 呼叫的 `build-mcp-bridge-payload.mjs` 只把 better-sqlite3 換成同目錄的 `sqlite.mjs`，CLI 參數不變。
+- 2.0.0 只在 Memoria 自己的 `vector-ingest.mjs` 把向量庫切成 WAL。TeleNexus 用自己的 ingest／recall 腳本，`vectors.db` 維持 rollback journal，行為與 1.36.1 相同。
+- `docker/memoria.Dockerfile` 的 base 是 `node:22-slim`，正式部署的容器實測 Node 22.23.5，在容器內以 `node:sqlite` 建 FTS5 虛擬表成功。
+- 主映像的 `make`、`g++` 保留：TeleNexus 自己的 `moltbot.db` 仍用 better-sqlite3。
+
+**不在範圍內**：
+
+- 向量庫切 WAL。要做時另開 issue，先看是否真的有 `SQLITE_BUSY`。
+- 升級正式部署：時機由使用者決定，升級前備份 volume `runtelenexus_memoria_data`，避開每小時寫 session 的時間點。
+
+## 涉及檔案
+
+- `docker/memoria.Dockerfile` - `@raybird.chen/memoria@1.36.1` 改 `2.0.0`，更新 better-sqlite3 的註解
+- `docker/memoria-vector-ingest.mjs` - `loadExcludedNames()` 改用 `node:sqlite`
+- `tests/docker/memoria-vector-ingest.test.ts` - `excludedVectorNames()` 的測試改用 `node:sqlite` 的連線
+- `src/core/memoria-recall.ts` - `MEMORIA_RECALL_TOP_K` 超過 100 時夾到 100
+- `tests/` - 召回 top_k 上限的測試
+- `docs/configuration-reference.md`、`.env.example` - `MEMORIA_RECALL_TOP_K` 的範圍
+
+## 驗收條件
+
+「分支映像」指從本 issue 分支以 `docker/memoria.Dockerfile` 建出的映像。「正式資料副本」指把 volume `runtelenexus_memoria_data` 以唯讀掛載複製到一個暫存 volume；容器一律 `--network none` 或只在暫存網路內、不發佈 port，套用 compose 的 `read_only`、`tmpfs: /tmp`、`cap_drop: ALL`，不碰正式部署。
+
+1. **AC-1（最大風險）**：分支映像接上正式資料副本啟動後，`memoria --version` 是 2.0.0；`/v1/health` 回 ok；`POST /v1/recall` 以一個會命中的查詢回傳非空結果；向量工作跑完一輪，`vector-worker-status.json` 的 `lastError` 是 `null`、`lastSuccessAt` 晚於啟動時間；`vectors.db` 裡沒有排程 session 的列。— 檢查方式：`docker run`／`docker exec` 的命令與輸出記入完成證據（依地雷 L-10 去敏，不貼記憶內文）。
+   - 失敗路徑：serve 起不來、recall 回錯誤或空、`lastError` 不是 `null`，或向量庫出現排程 session 的列，都判定失敗。對照組：只把版本改成 2.0.0、不改 `loadExcludedNames()` 建出的映像，同樣步驟必須得到 `lastError` 非 `null`，證明這個檢查分得出修好與沒修好。
+2. **AC-2**：`MEMORIA_RECALL_TOP_K` 設成超過 100（例如 200）時，送給 `/v1/recall` 的 `top_k` 是 100，並記一行警告；1～100 照原值送出；非正整數照舊用預設值 5。— 檢查方式：單元測試攔截送出的請求 body。
+   - 失敗路徑：送出大於 100 的值、或 1～100 的值被改掉，測試失敗。實作前先以現行程式取得「送出 200」的紅燈。
+3. **AC-3**：`excludedVectorNames()` 的單元測試改用 `node:sqlite` 的連線後通過；`loadExcludedNames()` 以 `node:sqlite` 唯讀開庫、設 busy timeout，執行時 stderr 沒有 SQLite 的 ExperimentalWarning。— 檢查方式：`npx tsx --test tests/docker/memoria-vector-ingest.test.ts`，以及在分支映像內直接執行 ingest 腳本時的 stderr。
+   - 失敗路徑：仍引用 better-sqlite3、沒設 timeout，或 stderr 印出 ExperimentalWarning，判定失敗。
+4. **AC-4**：`docs/configuration-reference.md` 與 `.env.example` 寫明 `MEMORIA_RECALL_TOP_K` 的範圍是 1～100、超過時夾到 100；`npm run build`、`npm run test`（核對 `# tests`，地雷 L-01）、`npm run lint` 都 exit 0。不宣稱正式部署已升級。— 檢查方式：grep 與三項命令的輸出。
+   - 失敗路徑：任一命令非 0，或文件宣稱正式部署已是 2.0.0。
+
+- **核准日期**: 2026-12-09
+- **核准來源**: 規劃依據：使用者 2026-12-09 同意開 issue（「好可以」），並以 AskUserQuestion 回答 top_k「夾到 100」、交付「分支＋本機獨立審查」、實機驗證「隔離容器＋正式資料副本」（都是建議答案）。使用者同日對 AC-1～AC-4 草案（含 AC-2 的警告、AC-3 不印 ExperimentalWarning）回答「核准」。
+- **核准 commit**: 待提交
+
+## 風險與首要驗證
+
+- **最大風險**：2.0.0 映像接上正式資料後有地方壞掉，但只有在升級正式部署後才看得到：serve 用既有的 `sessions.db` 起不來、recall 結果異常，或向量 ingest 在唯讀 rootfs、非 root、0.5 CPU 的容器裡失敗。向量 ingest 失敗時聊天照常回覆，只有 status 檔看得出來。
+- **風險等級與理由**：Medium。有一項重要未知（2.0.0 與我們的 entrypoint、向量腳本、正式資料的實際組合），失敗會讓語意召回停擺；但正式部署不在本次範圍，備份可還原，影響有限。
+- **首要驗證**：先改 Dockerfile 版本與 `loadExcludedNames()`，建分支映像，以正式資料副本跑 AC-1 與對照組，之後才做 top_k 與文件。
+- **選擇理由**：問題出在套件依賴、容器限制與既有資料的組合，單元測試只能證明函式本身；比對套件已排除介面變動，剩下的只能靠真實映像跑真實資料確認。
+- **完成證據**：AC-1 修好組全部通過、對照組 `lastError` 非 `null` 的兩組輸出。
+
+## 實作與驗證步驟
+
+1. 📝 **AC-1：分支映像接正式資料副本（首要驗證）** — 產出：Dockerfile 改 2.0.0、`loadExcludedNames()` 改用 `node:sqlite`，建分支映像與對照組映像，跑 AC-1。相依：無。完成判準：修好組全部通過、對照組 `lastError` 非 `null`。
+2. 📝 **AC-3：ingest 單元測試改用 node:sqlite** — 產出：`tests/docker/memoria-vector-ingest.test.ts` 改用 `node:sqlite`；確認 stderr 沒有 ExperimentalWarning。相依：步驟 1。完成判準：測試通過，映像內執行 stderr 乾淨。
+3. 📝 **AC-2：top_k 夾到 100** — 產出：`src/core/memoria-recall.ts` 與測試。相依：無。完成判準：先紅後綠。
+4. 📝 **AC-4 與交付檢查** — 產出：文件更新；`npm run build`、`npm run test`、`npm run lint`。相依：步驟 1～3。完成判準：三項命令 exit 0、`# tests` 與測試檔數相稱。
+
+## Gate 豁免紀錄
+
+- 不開 PR（2026-12-09，使用者選「分支＋本機獨立審查」）：在 `feat/issue-0033-memoria-2.0.0` 分支實作，由獨立 subagent 在本機審查 `main..HEAD`，PASS 後由使用者決定合併、發版與升級正式部署。
+
+## Timeline
+
+| 日期 | 異動 |
+|------|------|
+| 2026-12-09 | Memoria session 通知 2.0.0 已發布；比對兩版套件發現 `loadExcludedNames()` 會壞，回報 Memoria session 並更正它對 `LIBSQL_URL` 的前提 |
+| 2026-12-09 | 建立 GitHub issue #33 與 issue 文件；top_k、交付方式、實機驗證照建議答案決定；AC-1～AC-4 核准 |
+
+---
+**建立日期**: 2026-12-09  
+**分級**: Small — 一行版本、一個函式改連線方式、一處參數上限，其餘是測試與文件  
+**風險**: Medium — 2.0.0 與 entrypoint、向量腳本、正式資料的組合未實測；正式部署不在範圍內，備份可還原\
+**狀態**: 待實作
