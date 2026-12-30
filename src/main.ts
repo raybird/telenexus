@@ -17,6 +17,7 @@ import {
   resolvePublishAddress
 } from './web/request-guard.js';
 import { PanelSessions } from './web/panel-auth.js';
+import { startActivityServer } from './services/activity-server.js';
 import { startPanelServer, type PanelServerHandle } from './web/panel-server.js';
 import { PanelController } from './services/panel-controller.js';
 import { TunnelClient } from './tunnel/tunnel-client.js';
@@ -348,6 +349,8 @@ async function bootstrap() {
       contextRefreshTimer = null;
     }
   };
+
+  startActivityServer(() => executionQueue.counts());
 
   const webServer = startWebServer({
     enabled: webEnabled,

@@ -1,0 +1,126 @@
+"""合成的部署目錄，搭配 fake_docker.py。"""
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "desktop"))
+
+from telenexus_desktop import deployment, releases, upgrade  # noqa: E402
+from telenexus_desktop.deployment import Deployment  # noqa: E402
+
+TOKEN = "123456789:" + "A" * 35
+OLD, NEW = "v2.45.0", "v2.46.0"
+SERVICES = ("telenexus", "agent-runner", "memoria", "tunnel-manager")
+
+
+def compose_text(tag: str) -> str:
+    return (
+        "services:\n  telenexus:\n"
+        f"    image: ghcr.io/raybird/telenexus:{tag}\n"
+        f"  memoria:\n    image: ghcr.io/raybird/telenexus-memoria:{tag}\n"
+    )
+
+
+INSTALLER = f"""#!/usr/bin/env bash
+set -euo pipefail
+[ "$1 $2 $3" = "--upgrade --version {NEW}" ]
+if [ -t 0 ]; then exit 9; fi
+if : < /dev/tty; then exit 9; fi 2>/dev/null
+sed -i 's/:{OLD}/:{NEW}/' docker-compose.yml
+docker compose up -d --force-recreate
+echo "部署完成 TELEGRAM_TOKEN={TOKEN}"
+"""
+
+
+class DesktopCase(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        shutil.copy(ROOT / "tests" / "desktop" / "fake_docker.py", self.bin / "docker")
+        self.path = self.root / "部署 目錄"
+        self.path.mkdir()
+        (self.path / "docker-compose.yml").write_text(compose_text(OLD))
+        (self.path / ".env").write_text(f"TELEGRAM_TOKEN={TOKEN}\nWEB_AUTH_TOKEN='web-secret'\nWEB_PORT=3030\n")
+        (self.path / "ai-config.yaml").write_text("model: mock/a\n")
+        for name, content in {"data/moltbot.db": "history", "skills/x/SKILL.md": "x", "bot/AGENTS.md": "bot"}.items():
+            file = self.path / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(content)
+        for key in ("memoria_data", "opencode_auth", "opencode_config", "tunnel_key"):
+            volume = self.bin / "volumes" / f"tn_{key}"
+            volume.mkdir(parents=True)
+            (volume / "content").write_text(key)
+        self.set_state(
+            project="tn", working_dir=str(self.path), calls=[], fail={}, health_after_up={},
+            work={"telenexus": [[0, 0]], "agent-runner": [[0, 0]]},
+            images=[f"ghcr.io/raybird/telenexus:{OLD}", f"ghcr.io/raybird/telenexus-memoria:{OLD}"],
+            boxes={
+                name: {
+                    "state": "running", "health": "healthy",
+                    "image": f"ghcr.io/raybird/telenexus{'-memoria' if name == 'memoria' else ''}:{OLD}",
+                }
+                for name in SERVICES
+            },
+        )  # fmt: skip
+        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.root), "XDG_STATE_HOME": str(self.root / "state")}
+        self.patch(mock.patch.dict(os.environ, env))
+        self.patch(mock.patch.object(deployment, "POLL_SECONDS", 0.01))
+        for name, value in {"HEALTH_TIMEOUT": 0.05, "RESUME_TIMEOUT": 0.05, "IDLE_TIMEOUT": 30.0, "IDLE_POLL": 0.01}.items():
+            self.patch(mock.patch.object(upgrade, name, value))
+        self.installer = INSTALLER
+        self.patch(mock.patch.object(releases, "download_bundle", self.fake_bundle))
+        self.deployment = Deployment(self.path)
+
+    def patch(self, patcher):
+        value = patcher.start()
+        self.addCleanup(patcher.stop)
+        return value
+
+    def fake_bundle(self, tag: str, target: Path) -> Path:
+        bundle = target / "telenexus-docker"
+        (bundle / "scripts").mkdir(parents=True)
+        (bundle / "docker-compose.yml").write_text(compose_text(tag))
+        (bundle / "scripts" / "install.sh").write_text(self.installer)
+        return bundle
+
+    # --- 假 docker 的狀態 --------------------------------------------------
+
+    @property
+    def state(self) -> dict:
+        return json.loads((self.bin / "state.json").read_text())
+
+    def set_state(self, **values) -> None:
+        file = self.bin / "state.json"
+        current = json.loads(file.read_text()) if file.exists() else {}
+        file.write_text(json.dumps({**current, **values}))
+
+    def set_box(self, name: str, **values) -> None:
+        boxes = self.state["boxes"]
+        boxes.setdefault(name, {"state": "running", "health": "healthy", "image": f"ghcr.io/raybird/telenexus-memoria:{OLD}"})
+        boxes[name].update(values)
+        self.set_state(boxes=boxes)
+
+    def running(self) -> list[str]:
+        return sorted(name for name, box in self.state["boxes"].items() if box["state"] == "running")
+
+    def actions(self) -> list[str]:
+        """會改變狀態的命令，依執行順序。"""
+        found = []
+        for call in self.state["calls"]:
+            if call[0] == "compose":
+                name = next((item for item in call[1:] if item in ("stop", "start", "up", "down", "rm", "kill")), None)
+            else:
+                name = {"pull": "pull", "run": "backup" if "tar" in call else None}.get(call[0])
+            if name and (not found or found[-1] != name):
+                found.append(name)
+        return found

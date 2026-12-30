@@ -49,6 +49,17 @@ export class ExecutionQueue {
     return this.states.size === 0;
   }
 
+  /** 所有使用者合計的執行中與排隊中工作數。桌面控制程式在停止服務前據此提醒（issue 0035）。 */
+  counts(): { running: number; pending: number } {
+    let running = 0;
+    let pending = 0;
+    for (const state of this.states.values()) {
+      if (state.running) running += 1;
+      pending += state.pending.length;
+    }
+    return { running, pending };
+  }
+
   enqueue<T>(
     userId: string,
     source: string,

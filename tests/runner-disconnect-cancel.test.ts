@@ -83,6 +83,11 @@ setInterval(() => {}, 1000);
       for (let attempt = 0; attempt < 100 && !fs.existsSync(marker); attempt++) await delay(20);
       assert.ok(fs.existsSync(marker), '目標子程序必須確實開始，不以無程序充當成功');
       childPid = Number(fs.readFileSync(marker, 'utf8'));
+      const activeRuns = async () => {
+        const response = await fetch(`http://127.0.0.1:${port}/health`);
+        return ((await response.json()) as { activeRuns?: number }).activeRuns;
+      };
+      assert.equal(await activeRuns(), 1, 'issue 0035：/health 回報執行中的工作數');
       req.destroy();
       let alive = true;
       for (let attempt = 0; attempt < 100; attempt++) {
@@ -96,6 +101,7 @@ setInterval(() => {}, 1000);
       }
       assert.equal(alive, false, 'HTTP 斷線後子程序仍存活，取消訊號未送到 OpenCode');
       assert.equal(runner.exitCode, null, '不能靠關閉 runner 通過收尾');
+      assert.equal(await activeRuns(), 0);
 
       // issue 0034：呼叫端停止不算執行失敗，但 audit 仍留下紀錄
       const context = path.join(root, 'workspace', 'context');

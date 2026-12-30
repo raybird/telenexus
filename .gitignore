@@ -57,3 +57,6 @@ docker-compose.override.yml
 # docs
 .gitnexus
 workspace/.opencode/package-lock.json
+
+# Python 編譯快取
+__pycache__/

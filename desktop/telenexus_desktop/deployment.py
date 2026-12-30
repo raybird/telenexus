@@ -1,0 +1,306 @@
+"""一個 TeleNexus 部署目錄的狀態查詢與啟停。"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .shell import OperationError, run
+
+IMAGE = "ghcr.io/raybird/telenexus"
+COMPOSE_FILE = "docker-compose.yml"
+OVERRIDE_FILES = ("docker-compose.override.yml", "docker-compose.override.yaml")
+POLL_SECONDS = 2.0
+VERSION_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
+
+SERVICE_NAMES = {
+    "telenexus": "主服務",
+    "agent-runner": "AI 執行",
+    "memoria": "長期記憶",
+    "tunnel-manager": "模型面板通道",
+    "memoria-ui": "記憶瀏覽介面",
+}
+
+
+class Problem(OperationError):
+    """無法操作這個部署。`hint` 說明怎麼處理。"""
+
+    def __init__(self, kind: str, message: str, hint: str, detail: str = "") -> None:
+        super().__init__(message, detail)
+        self.kind = kind
+        self.hint = hint
+
+
+@dataclass(frozen=True)
+class Container:
+    id: str
+    service: str
+    state: str
+    health: str
+    image: str
+    working_dir: str
+    volumes: dict[str, str]  # 掛載位置 → volume 名稱
+
+    @property
+    def running(self) -> bool:
+        return self.state in ("running", "restarting", "paused")
+
+    @property
+    def ready(self) -> bool:
+        """正在執行，而且健康檢查通過（沒有健康檢查的服務只看執行中）。"""
+        return self.state == "running" and self.health in ("healthy", "none")
+
+
+@dataclass(frozen=True)
+class Service:
+    name: str
+    container: Container | None
+
+    @property
+    def title(self) -> str:
+        return SERVICE_NAMES.get(self.name, self.name)
+
+    @property
+    def summary(self) -> str:
+        box = self.container
+        if box is None:
+            return "尚未建立"
+        if box.state == "running":
+            return {"healthy": "正常", "none": "執行中", "starting": "啟動中"}.get(box.health, "異常")
+        return {"restarting": "反覆重新啟動", "paused": "已暫停", "created": "尚未啟動"}.get(box.state, "已停止")
+
+
+@dataclass(frozen=True)
+class Status:
+    version: str | None
+    services: list[Service]
+
+    @property
+    def overall(self) -> str:
+        boxes = [service.container for service in self.services]
+        if not any(box and box.running for box in boxes):
+            return "stopped"
+        if all(box and box.ready for box in boxes):
+            return "running"
+        if all(box and box.state == "running" and box.health != "unhealthy" for box in boxes):
+            return "starting"
+        return "partial"
+
+
+@dataclass(frozen=True)
+class Work:
+    """執行中與排隊中的工作數；known 為 False 時代表無法判斷。"""
+
+    known: bool
+    running: int = 0
+    pending: int = 0
+
+    @property
+    def busy(self) -> bool:
+        return self.running + self.pending > 0
+
+
+# 兩個查詢都只在容器裡看得到，不對主機開放。舊版沒有這些數字，會得到「無法判斷」。
+_QUEUE_QUERY = (
+    "fetch('http://127.0.0.1:3041/activity',{signal:AbortSignal.timeout(4000)}).then(r=>r.json())"
+    ".then(j=>console.log(JSON.stringify([j.running,j.pending]))).catch(()=>process.exit(1))"
+)
+_RUNNER_QUERY = (
+    "fetch('http://127.0.0.1:8787/health',{signal:AbortSignal.timeout(4000)}).then(r=>r.json())"
+    ".then(j=>console.log(JSON.stringify([j.activeRuns,0]))).catch(()=>process.exit(1))"
+)
+
+
+@dataclass
+class Deployment:
+    path: Path
+    _project: str | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        self.path = Path(self.path)
+
+    # --- 前置檢查 ---------------------------------------------------------
+
+    def check(self) -> None:
+        """確認目錄是 TeleNexus 部署、Docker 可用，而且同名專案的容器屬於這個目錄。"""
+        compose = self.path / COMPOSE_FILE
+        if not compose.is_file():
+            raise Problem(
+                "missing", f"找不到部署目錄：{self.path}",
+                "資料夾移動過的話，到新的位置執行 bash desktop/install.sh 重新安裝圖示。",
+            )  # fmt: skip
+        text = compose.read_text(encoding="utf-8", errors="replace")
+        if not re.search(rf"^\s*image:\s*[\"']?{re.escape(IMAGE)}[:@]", text, re.MULTILINE):
+            raise Problem(
+                "not-telenexus", f"這個資料夾不是用安裝程式建立的 TeleNexus 部署：{self.path}",
+                "請在部署資料夾執行 bash desktop/install.sh。從原始碼建置的版本不能用這個程式管理。",
+            )  # fmt: skip
+        try:
+            run(["docker", "version", "--format", "{{.Server.Version}}"], timeout=15)
+            run(["docker", "compose", "version"], timeout=15)
+        except OperationError as error:
+            raise _docker_problem(error) from error
+        for box in self.containers():
+            if Path(box.working_dir).resolve() != self.path.resolve():
+                raise Problem(
+                    "conflict", "另一個資料夾的服務使用相同的 Compose 專案名稱，為了避免操作到它，已停止操作。",
+                    f"那些服務屬於 {box.working_dir}。請把其中一個資料夾改名，或在 .env 設定不同的 COMPOSE_PROJECT_NAME。",
+                )  # fmt: skip
+
+    # --- Docker 查詢 ------------------------------------------------------
+
+    def compose(self, *args: str, timeout: float = 120, files: list[Path] | None = None) -> str:
+        """在部署目錄執行 docker compose；`files` 指定時改用那些 Compose 檔。"""
+        command = ["docker", "compose", "--project-directory", str(self.path), "--profile", "*"]
+        for file in files or []:
+            command += ["-f", str(file)]
+        return run([*command, *args], cwd=self.path, timeout=timeout)
+
+    def config(self, files: list[Path] | None = None) -> dict:
+        """展開後的 Compose 設定。含有 token，不可以寫進紀錄。"""
+        return json.loads(self.compose("config", "--format", "json", files=files))
+
+    @property
+    def project(self) -> str:
+        if self._project is None:
+            self._project = self.config()["name"]
+        return self._project
+
+    def containers(self) -> list[Container]:
+        listed = run(
+            ["docker", "ps", "-aq", "--no-trunc", "--filter", f"label=com.docker.compose.project={self.project}"],
+            timeout=20,
+        ).split()
+        if not listed:
+            return []
+        boxes = []
+        for item in json.loads(run(["docker", "inspect", *listed], timeout=20)):
+            labels = item["Config"].get("Labels") or {}
+            if labels.get("com.docker.compose.oneoff") == "True":
+                continue
+            state = item["State"]
+            boxes.append(
+                Container(
+                    id=item["Id"],
+                    service=labels.get("com.docker.compose.service", ""),
+                    state=state["Status"],
+                    health=(state.get("Health") or {}).get("Status", "none"),
+                    image=item["Config"]["Image"],
+                    working_dir=labels.get("com.docker.compose.project.working_dir", ""),
+                    volumes={m["Destination"]: m["Name"] for m in item.get("Mounts", []) if m.get("Type") == "volume"},
+                )
+            )
+        return boxes
+
+    def status(self) -> Status:
+        config = self.config()
+        boxes = {box.service: box for box in self.containers()}
+        names = [name for name, item in config["services"].items() if not item.get("profiles") or name in boxes]
+        order = list(SERVICE_NAMES)
+        names.sort(key=lambda name: (order.index(name) if name in order else len(order), name))
+        return Status(image_version(config), [Service(name, boxes.get(name)) for name in names])
+
+    def running_services(self) -> list[str]:
+        return sorted(box.service for box in self.containers() if box.running)
+
+    def work(self) -> Work:
+        """有沒有聊天或排程的工作在執行。任何一邊讀不到就是無法判斷，除非另一邊已經確定有工作。"""
+        running = set(self.running_services())
+        results = []
+        for service, query in (("telenexus", _QUEUE_QUERY), ("agent-runner", _RUNNER_QUERY)):
+            if service not in running:
+                continue
+            try:
+                output = self.compose("exec", "-T", service, "node", "-e", query, timeout=20)
+                active, pending = json.loads(output)
+                results.append((int(active), int(pending)))
+            except (OperationError, ValueError, TypeError):
+                results.append(None)
+        known = [item for item in results if item is not None]
+        # 同一件工作會同時出現在佇列與 runner，所以取大的，不相加
+        active = max((item[0] for item in known), default=0)
+        pending = max((item[1] for item in known), default=0)
+        return Work(known=None not in results or active + pending > 0, running=active, pending=pending)
+
+    def console_url(self) -> str:
+        service = self.config()["services"]["telenexus"]
+        ports = service.get("ports") or []
+        if str((service.get("environment") or {}).get("WEB_ENABLED", "true")).lower() in ("false", "0", "no", "off"):
+            raise OperationError("Web Console 已在 .env 關閉（WEB_ENABLED）。")
+        if not ports:
+            raise OperationError("這個部署沒有對主機開放 Web Console。")
+        host = ports[0].get("host_ip") or "localhost"
+        if host in ("0.0.0.0", "::") or host.startswith("127."):
+            host = "localhost"
+        return f"http://{f'[{host}]' if ':' in host else host}:{ports[0]['published']}/"
+
+    # --- 啟停 -------------------------------------------------------------
+
+    def start(self) -> None:
+        self.compose("up", "-d", *self.default_services(), timeout=1800)
+
+    def stop(self, services: list[str] | None = None) -> None:
+        targets = services if services is not None else self.running_services()
+        if targets:
+            self.compose("stop", *targets, timeout=300)
+        left = [name for name in self.running_services() if services is None or name in services]
+        if left:
+            raise OperationError(f"服務沒有停止：{'、'.join(left)}")
+
+    def resume(self, services: list[str]) -> None:
+        """讓原本就存在的容器恢復執行，不重建。"""
+        if services:
+            self.compose("start", *services, timeout=300)
+
+    def default_services(self) -> list[str]:
+        return [name for name, item in self.config()["services"].items() if not item.get("profiles")]
+
+    def wait_ready(self, services: list[str], timeout: float, version: str | None = None) -> list[str]:
+        """等到指定的服務都正常（以及版本相符）；逾時回傳還有問題的說明，成功回傳空清單。"""
+        deadline = time.monotonic() + timeout
+        while True:
+            boxes = {box.service: box for box in self.containers()}
+            problems = []
+            for name in services:
+                service = Service(name, boxes.get(name))
+                if not (service.container and service.container.ready):
+                    problems.append(f"{service.title}：{service.summary}")
+                elif version and service.container.image.rpartition(":")[2] != version:
+                    problems.append(f"{service.title}：版本是 {service.container.image.rpartition(':')[2]}")
+            if not problems or time.monotonic() >= deadline:
+                return problems
+            time.sleep(POLL_SECONDS)
+
+    def recent_logs(self, services: list[str]) -> str:
+        try:
+            return self.compose("logs", "--no-color", "--tail", "20", *services, timeout=30)[-4000:]
+        except OperationError as error:
+            return error.detail
+
+
+def image_version(config: dict) -> str | None:
+    """Compose 檔釘住的 TeleNexus 版本；不是 vX.Y.Z 時回傳 None。"""
+    image = config["services"].get("telenexus", {}).get("image", "")
+    repository, _, tag = image.rpartition(":")
+    return tag if repository == IMAGE and VERSION_TAG.match(tag) else None
+
+
+def _docker_problem(error: OperationError) -> Problem:
+    text = f"{error.message}\n{error.detail}".lower()
+    if "找不到命令" in error.message:
+        return Problem("no-docker", "這台電腦沒有安裝 Docker。", "請先安裝 Docker Engine 與 Compose 外掛。")
+    if "permission denied" in text:
+        return Problem(
+            "permission", "目前的使用者沒有使用 Docker 的權限。",
+            "在終端機執行 sudo usermod -aG docker $USER，登出後再登入。", error.detail,
+        )  # fmt: skip
+    if "is not a docker command" in text or "unknown command" in text or "compose" in error.message:
+        return Problem(
+            "no-compose", "沒有安裝 Docker Compose 外掛。", "請安裝 docker-compose-plugin。", error.detail
+        )
+    return Problem(
+        "not-running", "連不到 Docker。", "Docker 可能沒有啟動，請在終端機執行 sudo systemctl start docker。", error.detail
+    )

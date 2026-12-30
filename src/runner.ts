@@ -410,6 +410,7 @@ const server = http.createServer(async (req, res) => {
       ok: true,
       service: 'agent-runner',
       pid: process.pid,
+      activeRuns: activeLaneCounts.interactive + activeLaneCounts.scheduled,
       auditPath: resolveAuditPath(),
       timestamp: Date.now()
     });

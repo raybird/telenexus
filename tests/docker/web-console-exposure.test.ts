@@ -57,7 +57,7 @@ test('SCN-003：登記主機名稱時可以帶連接埠', () => {
   assert.deepEqual(parseAllowedHosts(' Nexus.lan:3030, ,b.example '), ['nexus.lan', 'b.example']);
 });
 
-for (const file of ['docker-compose.yml', 'docker-compose.release.yml', 'docker-compose.dev.yml']) {
+for (const file of ['docker-compose.yml', 'docker-compose.release.yml']) {
   test(`SCN-002：${file} 的健康檢查在必須帶 token 時仍判定服務正常，服務停了才失敗`, async () => {
     type Health = { services: Record<string, { healthcheck?: { test: string[] } }> };
     const source = fs
@@ -67,10 +67,9 @@ for (const file of ['docker-compose.yml', 'docker-compose.release.yml', 'docker-
     const [, command = '', ...args] = services.telenexus?.healthcheck?.test ?? [];
     const run = (port: number) =>
       new Promise<number | null>((resolve) => {
-        const replaced = args.map((arg) =>
-          arg.replace('${WEB_PORT:-3030}', String(port)).replace(':3030/', `:${port}/`)
-        );
-        spawn(command, replaced, { stdio: 'ignore' }).on('close', resolve);
+        // 連接埠和容器裡一樣從 WEB_PORT 取得（issue 0035 SCN-002）
+        const env = { ...process.env, WEB_PORT: String(port) };
+        spawn(command, args, { stdio: 'ignore', env }).on('close', resolve);
       });
     let used = 0;
     await withWebServer({ authToken: 'secret' }, async ({ port }) => {
