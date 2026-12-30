@@ -2,6 +2,25 @@ function parseJsonSafe(res) {
   return res.json().catch(() => ({}));
 }
 
+/** 伺服器拒絕時丟出的錯誤：`status` 是 HTTP 狀態碼，`fields` 是各欄位的錯誤說明。 */
+async function toApiError(res) {
+  const data = await parseJsonSafe(res);
+  const message =
+    res.status === 401
+      ? '需要有效的 token，請到「設定」填寫。'
+      : data.error || `要求失敗（HTTP ${res.status}）`;
+  return Object.assign(new Error(message), { status: res.status, fields: data.fields });
+}
+
+async function fetchOrExplain(path, options) {
+  try {
+    return await fetch(path, options);
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    throw new Error('連不到 TeleNexus，請確認服務正在執行。');
+  }
+}
+
 function parseSseEvent(eventText) {
   const lines = eventText.split('\n');
   let eventName = 'message';
@@ -51,82 +70,65 @@ async function consumeSseResponse(res, handlers, signal) {
 }
 
 export function createApi(state) {
-  async function request(path, options = {}) {
-    const headers = Object.assign({}, options.headers || {});
+  function withToken(headers = {}) {
     const token = state.getToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
-    const res = await fetch(path, { cache: 'no-store', ...options, headers });
-    const data = await parseJsonSafe(res);
-    if (!res.ok) {
-      throw new Error(data.error || `Request failed (${res.status})`);
-    }
-    return data;
+    return token ? { ...headers, Authorization: `Bearer ${token}` } : headers;
   }
 
-  async function streamChat(message, handlers) {
-    const headers = { 'Content-Type': 'application/json' };
-    const token = state.getToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
+  async function send(path, options = {}) {
+    const res = await fetchOrExplain(path, {
+      cache: 'no-store',
+      ...options,
+      headers: withToken(options.headers)
+    });
+    if (!res.ok) throw await toApiError(res);
+    return res;
+  }
 
-    const res = await fetch('/api/chat/stream', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ message })
+  const request = async (path, options) => parseJsonSafe(await send(path, options));
+
+  const sendJson = (method, path, body = {}) =>
+    request(path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
     });
 
-    if (!res.ok || !res.body) {
-      const data = await parseJsonSafe(res);
-      throw new Error(data.error || `Stream failed (${res.status})`);
-    }
-
+  async function streamChat(message, handlers) {
+    const res = await send('/api/chat/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message })
+    });
     await consumeSseResponse(res, handlers);
   }
 
-  function openSse(path, handlers = {}) {
+  /** 開始接收事件；回傳停止接收的函式。連線結束或失敗時呼叫一次 `onEnd`。 */
+  function openSse(path, handlers, onEnd) {
     const controller = new AbortController();
-    const headers = {};
-    const token = state.getToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
     void (async () => {
       try {
-        const res = await fetch(path, {
-          method: 'GET',
-          headers,
-          signal: controller.signal
-        });
-
-        if (!res.ok || !res.body) {
-          const data = await parseJsonSafe(res);
-          throw new Error(data.error || `SSE failed (${res.status})`);
-        }
-
+        const res = await send(path, { signal: controller.signal });
         await consumeSseResponse(res, handlers, controller.signal);
-      } catch (error) {
-        if (controller.signal.aborted) {
-          return;
-        }
-        if (handlers && typeof handlers.error === 'function') {
-          handlers.error({ error: error instanceof Error ? error.message : String(error) });
-        }
+      } catch {
+        // 即時更新中斷不影響操作；下次顯示頁面時會重新連線
+      } finally {
+        onEnd();
       }
     })();
-
-    return () => {
-      controller.abort();
-    };
+    return () => controller.abort();
   }
 
-  return {
-    request,
-    streamChat,
-    openSse
-  };
+  /** 以標頭帶 token 下載，不把 token 放進網址。 */
+  async function download(path, filename) {
+    const blob = await (await send(path)).blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  return { request, sendJson, streamChat, openSse, download };
 }

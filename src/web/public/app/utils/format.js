@@ -2,7 +2,9 @@ export function escapeHtml(text) {
   return String(text || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export function formatTimestamp(ts) {
@@ -11,6 +13,19 @@ export function formatTimestamp(ts) {
   } catch {
     return String(ts || '');
   }
+}
+
+/** 排程的時間一律以排程使用的時區顯示，和瀏覽器所在的時區無關。 */
+export function formatRunTime(ts, timeZone) {
+  return new Intl.DateTimeFormat('zh-TW', {
+    timeZone,
+    month: 'numeric',
+    day: 'numeric',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).format(ts);
 }
 
 export function parsePercent(raw) {
@@ -25,5 +40,5 @@ export function toErrorMessage(error) {
   if (error instanceof Error) {
     return error.message;
   }
-  return String(error || 'Unknown error');
+  return String(error || '未知的錯誤');
 }

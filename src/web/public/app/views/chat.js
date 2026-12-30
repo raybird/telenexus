@@ -1,539 +1,301 @@
-import { byId } from '../utils/dom.js';
-import { escapeHtml, formatTimestamp, toErrorMessage } from '../utils/format.js';
-import { renderMarkdownToHtml } from '../utils/markdown.js';
-import { createViewScope } from '../utils/view.js';
+import { byId, el } from '../utils/dom.js';
+import { toErrorMessage } from '../utils/format.js';
+import { createMessage, oldestFirst, setMessageBody } from '../utils/messages.js';
 
-function scrollToBottom(container) {
-  container.scrollTop = container.scrollHeight;
+const NEAR_EDGE_PX = 80;
+const PAGE_SIZE = 40;
+const JUMP_PAGE_SIZE = 200;
+
+const pad = (value) => String(value).padStart(2, '0');
+
+function dayKey(timestamp) {
+  const date = new Date(timestamp);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-const TOP_LOAD_THRESHOLD_PX = 80;
-const HISTORY_PAGE_SIZE = 40;
-
-function toConversationOrder(items) {
-  if (!Array.isArray(items)) return [];
-  if (items.length <= 1) return items;
-
-  const firstTs = Number(items[0]?.timestamp || 0);
-  const lastTs = Number(items[items.length - 1]?.timestamp || 0);
-  if (firstTs > lastTs) {
-    return [...items].reverse();
-  }
-  return items;
+function dayLabel(timestamp) {
+  if (dayKey(timestamp) === dayKey(Date.now())) return '今天';
+  return new Date(timestamp).toLocaleDateString('zh-TW', {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    weekday: 'short'
+  });
 }
 
-export function mountChatView(container, ctx) {
+const timeLabel = (timestamp) =>
+  new Date(timestamp).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+
+export function mountChatView(container, { services }) {
   container.innerHTML = `
-    <section class="chat-view">
-      <header class="chat-toolbar">
-        <div class="row">
-          <h2 class="title">Chat</h2>
-          <span class="muted">即時串流對話</span>
-          <span class="flex-1"></span>
-          <button id="reloadRecentBtn">重載近期訊息</button>
-        </div>
-      </header>
-
-      <div class="chat-stream">
-        <div id="chatMessages" class="memory-chat-list chat-messages"></div>
+    <div class="chat">
+      <div class="chat-head row">
+        <h1>聊天</h1>
+        <label for="jumpDate" class="push">跳到日期</label>
+        <input id="jumpDate" type="date" />
+        <button type="button" id="reloadChat">重新載入</button>
       </div>
-
-      <div class="chat-composer-wrap">
-        <div class="chat-composer">
-          <div class="chat-input-row">
-            <textarea id="chatInput" rows="1" placeholder="輸入訊息，按 Enter 送出 (Shift+Enter 換行)" autocomplete="off"></textarea>
-            <button id="chatSendBtn" class="chat-send-btn" aria-label="Send">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-            </button>
-          </div>
-        </div>
-        <div class="chat-tools">
-          <div class="row">
-            <input id="tokenInput" placeholder="API token (可留白)" autocomplete="off" />
-            <button id="saveTokenBtn" class="btn-sm">儲存 Token</button>
-          </div>
-          <div id="chatStatus">Ready</div>
-        </div>
+      <div class="chat-stream" tabindex="0" role="region" aria-label="對話內容">
+        <div class="messages"></div>
       </div>
-    </section>
+      <form class="composer" aria-label="送出訊息">
+        <div class="composer-row">
+          <textarea id="chatInput" rows="1" aria-label="訊息" placeholder="輸入訊息" enterkeyhint="send" aria-describedby="chatStatus"></textarea>
+          <button type="submit" class="primary" id="sendBtn">送出</button>
+          <button type="button" class="danger" id="stopBtn" hidden>停止</button>
+        </div>
+        <p id="chatStatus" class="hint" role="status"></p>
+      </form>
+    </div>
   `;
 
-  const scope = createViewScope();
+  const IDLE_HINT = 'Enter 送出，Shift + Enter 換行';
   const stream = byId(container, '.chat-stream');
-  const messages = byId(container, '#chatMessages');
+  const messages = byId(container, '.messages');
+  const form = byId(container, '.composer');
   const input = byId(container, '#chatInput');
-  const sendBtn = byId(container, '#chatSendBtn');
-  const reloadRecentBtn = byId(container, '#reloadRecentBtn');
-  const tokenInput = byId(container, '#tokenInput');
-  const saveTokenBtn = byId(container, '#saveTokenBtn');
+  const sendBtn = byId(container, '#sendBtn');
+  const stopBtn = byId(container, '#stopBtn');
   const status = byId(container, '#chatStatus');
+  const jumpDate = byId(container, '#jumpDate');
 
-  tokenInput.value = ctx.state.getToken();
+  let loaded = false;
+  let loading = false;
+  let hasMore = true;
+  let oldest = 0;
+  /** 進行中的回合：`{ requestId, stopRequested }`。 */
+  let turn = null;
 
-  const chatState = {
-    items: [],
-    hasMore: true,
-    loading: false,
-    isStreaming: false,
-    oldestLoadedTimestamp: null
-  };
+  const atBottom = () =>
+    stream.scrollHeight - stream.scrollTop - stream.clientHeight < NEAR_EDGE_PX;
+  const scrollToBottom = () => (stream.scrollTop = stream.scrollHeight);
+  const setStatus = (text) => (status.textContent = text);
 
-  let topLoadingIndicator = null;
-  let scrollTicking = false;
-  let fillViewportPromise = null;
-
-  function getDateLabel(timestamp) {
-    const stamp = new Date(timestamp);
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const yesterdayStart = todayStart - 86400000;
-
-    if (timestamp >= todayStart) return '今天';
-    if (timestamp >= yesterdayStart) return '昨天';
-    return stamp.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' });
+  function createDivider(timestamp) {
+    return el('div', { class: 'divider', 'data-day': dayKey(timestamp) }, dayLabel(timestamp));
   }
 
-  function createDateDividerElement(dateLabel) {
-    const divider = document.createElement('div');
-    divider.className = 'chat-date-divider';
-    const span = document.createElement('span');
-    span.textContent = dateLabel;
-    divider.appendChild(span);
-    return divider;
-  }
-
-  function createMessageRowElement(item) {
-    const role = item.role === 'user' ? 'user' : 'model';
-    const isUser = role === 'user';
-    const ts = Number(item.timestamp || Date.now());
-    const row = document.createElement('div');
-    row.className = `memory-chat-row ${isUser ? 'user' : 'model'}`;
-    row.dataset.timestamp = String(ts);
-    row.dataset.role = role;
-
-    const timeStr = new Date(ts).toLocaleTimeString('zh-TW', {
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-
-    row.innerHTML = `
-      <div class="memory-chat-bubble ${isUser ? 'user' : 'model'}">
-        <div class="memory-chat-meta">${isUser ? 'You' : 'TeleNexus'} <span style="opacity:0.6;font-size:11px;margin-left:6px">${timeStr}</span></div>
-        <div class="memory-chat-content">${renderMarkdownToHtml(item.content || '')}</div>
-      </div>
-    `;
-
-    return row;
-  }
-
-  function setTopLoadingIndicator(visible) {
-    if (visible) {
-      if (!topLoadingIndicator) {
-        const loader = document.createElement('div');
-        loader.className = 'thread-loading chat-top-loading';
-        loader.textContent = '載入歷史紀錄中';
-        topLoadingIndicator = loader;
-      }
-      if (!topLoadingIndicator.isConnected) {
-        stream.prepend(topLoadingIndicator);
-      }
-    } else {
-      topLoadingIndicator?.remove();
-    }
-  }
-
-  function getViewportAnchor() {
-    const streamTop = stream.getBoundingClientRect().top;
-    const candidates = messages.querySelectorAll('.chat-date-divider, .memory-chat-row');
-    for (const node of candidates) {
-      const rect = node.getBoundingClientRect();
-      if (rect.bottom >= streamTop + 4) {
-        return node;
-      }
-    }
-    return messages.querySelector('.chat-date-divider, .memory-chat-row');
-  }
-
-  function ensureTopLoaderSpacing() {
-    if (!topLoadingIndicator?.isConnected) return;
-    const loaderHeight = topLoadingIndicator.getBoundingClientRect().height;
-    messages.style.scrollMarginTop = `${Math.ceil(loaderHeight + 12)}px`;
-  }
-
-  function clearTopLoaderSpacing() {
-    messages.style.scrollMarginTop = '';
-  }
-
-  async function fillViewportIfNeeded() {
-    if (fillViewportPromise) {
-      await fillViewportPromise;
-      return;
-    }
-
-    fillViewportPromise = (async () => {
-      while (
-        !chatState.loading &&
-        !chatState.isStreaming &&
-        chatState.hasMore &&
-        stream.scrollHeight <= stream.clientHeight + TOP_LOAD_THRESHOLD_PX
-      ) {
-        await loadOlderMessages(false);
-      }
-    })();
-
-    try {
-      await fillViewportPromise;
-    } finally {
-      fillViewportPromise = null;
-    }
-  }
-
-  function prependOlderMessages(items) {
-    if (!Array.isArray(items) || items.length === 0) {
-      return;
-    }
-
-    const firstExistingRow = messages.querySelector('.memory-chat-row');
-    let firstExistingDateLabel = null;
-    if (firstExistingRow instanceof HTMLElement) {
-      const ts = Number(firstExistingRow.dataset.timestamp || 0);
-      if (Number.isFinite(ts) && ts > 0) {
-        firstExistingDateLabel = getDateLabel(ts);
-      }
-    }
-
-    const fragment = document.createDocumentFragment();
-    let previousDateLabel = null;
+  function buildRows(items) {
+    const nodes = [];
+    let day = '';
     for (const item of items) {
-      const ts = Number(item.timestamp || 0);
-      const dateLabel = getDateLabel(ts);
-      if (dateLabel !== previousDateLabel) {
-        fragment.appendChild(createDateDividerElement(dateLabel));
-        previousDateLabel = dateLabel;
+      if (dayKey(item.timestamp) !== day) {
+        day = dayKey(item.timestamp);
+        nodes.push(createDivider(item.timestamp));
       }
-      fragment.appendChild(createMessageRowElement(item));
+      nodes.push(createMessage({ ...item, timeLabel: timeLabel(item.timestamp) }).node);
     }
-
-    if (firstExistingDateLabel && previousDateLabel === firstExistingDateLabel) {
-      const firstDivider = messages.querySelector('.chat-date-divider');
-      if (firstDivider && firstDivider.nextElementSibling === firstExistingRow) {
-        firstDivider.remove();
-      }
-    }
-
-    messages.prepend(fragment);
+    return nodes;
   }
 
-  function renderAllMessages() {
-    const oldScrollHeight = stream.scrollHeight;
-    const oldScrollTop = stream.scrollTop;
-
-    const isAtBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 10;
-    const isFirstLoad = chatState.items.length > 0 && oldScrollHeight === 0;
-
-    messages.innerHTML = '';
-    let lastDateLabel = null;
-
-    for (const item of chatState.items) {
-      const dateLabel = getDateLabel(item.timestamp);
-      if (dateLabel !== lastDateLabel) {
-        messages.appendChild(createDateDividerElement(dateLabel));
-        lastDateLabel = dateLabel;
-      }
-      messages.appendChild(createMessageRowElement(item));
-    }
-
-    if (isFirstLoad || (isAtBottom && oldScrollHeight > 0)) {
-      scrollToBottom(stream);
-    } else if (oldScrollTop <= 80 && oldScrollHeight > 0) {
-      const heightDelta = stream.scrollHeight - oldScrollHeight;
-      stream.scrollTop = Math.max(0, oldScrollTop + heightDelta);
-    }
+  function appendMessage(role, content) {
+    const now = Date.now();
+    const lastDivider = [...messages.querySelectorAll('.divider')].at(-1);
+    if (lastDivider?.dataset.day !== dayKey(now)) messages.append(createDivider(now));
+    const message = createMessage({ role, content, timeLabel: timeLabel(now) });
+    messages.append(message.node);
+    scrollToBottom();
+    return message;
   }
 
-  async function loadOlderMessages(isInitial = false) {
-    if (chatState.loading || !chatState.hasMore || chatState.isStreaming) return;
-
-    chatState.loading = true;
-
-    let anchorElement = null;
-    let anchorTopBefore = 0;
-    let oldScrollHeight = 0;
-    let oldScrollTop = 0;
-    if (!isInitial) {
-      oldScrollHeight = stream.scrollHeight;
-      oldScrollTop = stream.scrollTop;
-      anchorElement = getViewportAnchor();
-      anchorTopBefore = anchorElement ? anchorElement.getBoundingClientRect().top : 0;
-      setTopLoadingIndicator(true);
-      ensureTopLoaderSpacing();
-    }
-
+  /** 載入更早的一頁，畫面停在原本看的位置。 */
+  async function loadOlder(limit = PAGE_SIZE) {
+    if (loading || !hasMore) return;
+    loading = true;
     try {
-      if (isInitial) status.textContent = 'Loading history...';
-      const data =
-        typeof chatState.oldestLoadedTimestamp === 'number' && chatState.oldestLoadedTimestamp > 0
-          ? await ctx.services.memory.getHistoryBefore(
-              chatState.oldestLoadedTimestamp,
-              HISTORY_PAGE_SIZE
-            )
-          : await ctx.services.memory.getHistoryBefore(null, HISTORY_PAGE_SIZE);
-      const rawItems = Array.isArray(data.items) ? data.items : [];
+      const data = await services.memory.getHistoryBefore(oldest, limit);
+      const items = oldestFirst(data.items);
+      hasMore = data.hasMore === true && items.length > 0;
+      if (items.length === 0) return;
+      oldest = Number(data.nextBeforeTimestamp) || Number(items[0].timestamp);
 
-      const orderedNew = toConversationOrder(rawItems);
-      if (isInitial) {
-        chatState.items = orderedNew;
-      } else {
-        chatState.items = orderedNew.concat(chatState.items);
-      }
+      const heightBefore = stream.scrollHeight;
+      const topBefore = stream.scrollTop;
+      const firstDivider = messages.querySelector('.divider');
+      if (firstDivider?.dataset.day === dayKey(items.at(-1).timestamp)) firstDivider.remove();
+      messages.prepend(...buildRows(items));
+      stream.scrollTop = topBefore + stream.scrollHeight - heightBefore;
+    } finally {
+      loading = false;
+    }
+  }
 
-      if (typeof data.hasMore === 'boolean') {
-        chatState.hasMore = data.hasMore;
-      } else {
-        chatState.hasMore = rawItems.length >= HISTORY_PAGE_SIZE;
-      }
-
-      const nextBefore = Number(data.nextBeforeTimestamp || 0);
-      if (Number.isFinite(nextBefore) && nextBefore > 0) {
-        chatState.oldestLoadedTimestamp = nextBefore;
-      } else if (chatState.items.length > 0) {
-        chatState.oldestLoadedTimestamp = Math.min(
-          ...chatState.items
-            .map((item) => Number(item.timestamp || 0))
-            .filter((ts) => Number.isFinite(ts))
+  async function reload() {
+    if (turn || loading) return;
+    messages.replaceChildren();
+    hasMore = true;
+    oldest = 0;
+    setStatus('載入對話中…');
+    try {
+      await loadOlder();
+      loaded = true;
+      if (!messages.hasChildNodes()) {
+        messages.append(
+          el('p', { class: 'muted', id: 'chatEmpty' }, '還沒有對話，從下面輸入第一則訊息。')
         );
       }
-
-      if (!isInitial) {
-        prependOlderMessages(orderedNew);
-
-        if (anchorElement && anchorElement.isConnected) {
-          const anchorTopAfter = anchorElement.getBoundingClientRect().top;
-          stream.scrollTop += anchorTopAfter - anchorTopBefore;
-        } else {
-          const heightDelta = stream.scrollHeight - oldScrollHeight;
-          stream.scrollTop = Math.max(0, oldScrollTop + heightDelta);
-        }
-      }
-    } catch (e) {
-      status.textContent = 'Error loading history';
-      console.error(e);
-    } finally {
-      chatState.loading = false;
-      if (!isInitial) {
-        setTopLoadingIndicator(false);
-        clearTopLoaderSpacing();
-      }
-      if (isInitial) {
-        renderAllMessages();
-      }
-      if (isInitial) {
-        status.textContent = 'Ready';
-        scrollToBottom(stream);
-        void fillViewportIfNeeded();
-      }
+      scrollToBottom();
+      setStatus(IDLE_HINT);
+    } catch (error) {
+      setStatus(`讀不到對話：${toErrorMessage(error)}`);
     }
   }
 
-  function addMessageBubble(role, content, timestamp) {
-    const dateLabel = getDateLabel(timestamp);
-    const dividers = messages.querySelectorAll('.chat-date-divider span');
-    const lastDivider = dividers.length > 0 ? dividers[dividers.length - 1].textContent : null;
-
-    if (dateLabel !== lastDivider) {
-      messages.insertAdjacentHTML(
-        'beforeend',
-        `<div class="chat-date-divider"><span>${dateLabel}</span></div>`
-      );
+  async function jumpTo(day) {
+    setStatus('尋找日期中…');
+    while (hasMore && (!oldest || dayKey(oldest) >= day)) await loadOlder(JUMP_PAGE_SIZE);
+    const dividers = [...messages.querySelectorAll('.divider')];
+    const target = dividers.find((node) => node.dataset.day >= day) ?? dividers.at(-1);
+    if (!target) {
+      setStatus('還沒有對話。');
+      return;
     }
-
-    const row = createMessageRowElement({ role, content, timestamp });
-    messages.appendChild(row);
-    scrollToBottom(stream);
-    const contentNode = row.querySelector('.memory-chat-content');
-    return contentNode instanceof HTMLElement ? contentNode : null;
+    target.scrollIntoView({ block: 'start' });
+    setStatus(
+      target.dataset.day === day
+        ? IDLE_HINT
+        : `這一天沒有對話，已移到最接近的 ${target.textContent}。`
+    );
   }
 
-  async function sendMessage() {
-    const text = (input.value || '').trim();
+  function fitInput() {
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight + 2, 200)}px`;
+  }
+
+  function setTurn(next) {
+    turn = next;
+    sendBtn.hidden = turn !== null;
+    stopBtn.hidden = turn === null;
+    stopBtn.disabled = false;
+  }
+
+  async function requestStop() {
+    if (!turn) return;
+    turn.stopRequested = true;
+    stopBtn.disabled = true;
+    setStatus('停止中…');
+    // 還沒收到編號時，等 start 事件再送
+    if (!turn.requestId) return;
+    try {
+      await services.chat.stop(turn.requestId);
+    } catch (error) {
+      // 404 代表剛好結束，畫面會收到結束事件
+      if (error.status === 404) return;
+      stopBtn.disabled = false;
+      setStatus(`無法停止：${toErrorMessage(error)}`);
+    }
+  }
+
+  async function send() {
+    const text = input.value.trim();
     if (!text) return;
+    if (turn) {
+      setStatus('等這一則回覆完成，或按「停止」後再送出。');
+      return;
+    }
 
     input.value = '';
-    const userTs = Date.now();
-    addMessageBubble('user', text, userTs);
-    chatState.items.push({ role: 'user', content: text, timestamp: userTs });
+    fitInput();
+    byIdOrNull('#chatEmpty')?.remove();
+    appendMessage('user', text);
+    const reply = appendMessage('model', '思考中…');
+    let buffer = '';
+    let outcome = null;
+    let frame = 0;
+    setTurn({ requestId: '', stopRequested: false });
+    setStatus('思考中…');
+    // 焦點留在輸入框：移到「停止」的話，多按一次 Enter 就會誤停
+    input.focus();
 
-    status.textContent = 'Thinking...';
-    chatState.isStreaming = true;
-
-    const modelTs = Date.now();
-    let modelBuffer = '思考中...';
-    let modelContentNode = addMessageBubble('model', modelBuffer, modelTs);
-    let modelFinalized = false;
-
-    const ensureModelNode = () => {
-      if (modelContentNode) return modelContentNode;
-      modelContentNode = addMessageBubble('model', modelBuffer, modelTs);
-      return modelContentNode;
+    const draw = () => {
+      frame = 0;
+      const follow = atBottom();
+      setMessageBody(reply.body, buffer);
+      if (follow) scrollToBottom();
     };
 
     try {
-      await ctx.services.chat.streamMessage(text, {
+      await services.chat.streamMessage(text, {
+        start({ requestId }) {
+          turn.requestId = requestId;
+          if (turn.stopRequested) void requestStop();
+        },
         status(payload) {
-          status.textContent = payload.text || 'Processing...';
+          if (!turn.stopRequested) setStatus(payload.text);
         },
         chunk(payload) {
-          const contentNode = ensureModelNode();
-          const chunk = payload.text || '';
-          modelBuffer = modelBuffer ? `${modelBuffer}${chunk}` : chunk;
-          if (modelBuffer.startsWith('思考中...')) {
-            modelBuffer = modelBuffer.slice('思考中...'.length);
-          }
-          if (contentNode) {
-            contentNode.innerHTML = renderMarkdownToHtml(modelBuffer || '思考中...');
-          }
-          status.textContent = 'Streaming...';
-          scrollToBottom(stream);
+          buffer += payload.text || '';
+          if (!frame) frame = requestAnimationFrame(draw);
         },
         done(payload) {
-          const reply = payload.reply || '(empty)';
-          const contentNode = ensureModelNode();
-          modelBuffer = reply;
-          if (contentNode) {
-            contentNode.innerHTML = renderMarkdownToHtml(reply);
-          }
-          chatState.items.push({ role: 'model', content: modelBuffer, timestamp: modelTs });
-          modelFinalized = true;
-          status.textContent = 'Done';
-          scrollToBottom(stream);
+          outcome = payload.failed ? 'failed' : 'done';
+          buffer = payload.reply || '（沒有內容）';
+        },
+        stopped() {
+          outcome = 'stopped';
         },
         error(payload) {
-          status.textContent = payload.error || 'Stream error';
+          outcome = 'failed';
+          buffer = [buffer, `回覆失敗：${payload.error || '未知的錯誤'}`]
+            .filter(Boolean)
+            .join('\n\n');
         }
       });
+      if (!outcome) {
+        throw new Error('連線中斷，沒有收到完整的回覆。背景可能還在處理，稍後可以重新載入對話。');
+      }
     } catch (error) {
-      const errorText = `錯誤：${toErrorMessage(error)}`;
-      const contentNode = ensureModelNode();
-      modelBuffer = errorText;
-      if (contentNode) {
-        contentNode.innerHTML = renderMarkdownToHtml(errorText);
-      }
-      if (!modelFinalized) {
-        chatState.items.push({
-          role: 'model',
-          content: errorText,
-          timestamp: modelTs
-        });
-      }
-      status.textContent = 'Error';
-    } finally {
-      chatState.isStreaming = false;
+      outcome = 'failed';
+      buffer = [buffer, `沒有完成：${toErrorMessage(error)}`].filter(Boolean).join('\n\n');
     }
+
+    cancelAnimationFrame(frame);
+    setTurn(null);
+    if (outcome === 'stopped') {
+      buffer ||= '（沒有內容）';
+      reply.meta.append('　已停止');
+    }
+    draw();
+    if (outcome === 'failed') {
+      reply.node.classList.add('failed');
+      // 已經開始打下一則時不覆蓋；失敗的原文仍在上面的對話裡
+      if (!input.value.trim()) {
+        input.value = text;
+        fitInput();
+      }
+      setStatus('沒有得到回覆，原本的文字已保留，可以修改後再送出。');
+    } else {
+      setStatus(outcome === 'stopped' ? '已停止，可以送下一則訊息。' : IDLE_HINT);
+    }
+    if (!container.hidden) input.focus();
   }
 
-  scope.on(sendBtn, 'click', () => {
-    input.style.height = 'auto';
-    scope.run(sendMessage);
+  const byIdOrNull = (selector) => container.querySelector(selector);
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void send();
   });
-  scope.on(input, 'keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      input.style.height = 'auto';
-      scope.run(sendMessage);
-    }
+  input.addEventListener('keydown', (event) => {
+    // 注音等輸入法用 Enter 選字時不送出
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    void send();
   });
-  scope.on(input, 'input', () => {
-    input.style.height = 'auto';
-    input.style.height = Math.min(input.scrollHeight, 200) + 'px';
+  input.addEventListener('input', fitInput);
+  stopBtn.addEventListener('click', () => void requestStop());
+  byId(container, '#reloadChat').addEventListener('click', () => void reload());
+  jumpDate.addEventListener('change', () => {
+    if (!jumpDate.value) return;
+    jumpTo(jumpDate.value).catch((error) => setStatus(`讀不到對話：${toErrorMessage(error)}`));
   });
-  scope.on(reloadRecentBtn, 'click', () =>
-    scope.run(async () => {
-      try {
-        chatState.items = [];
-        chatState.hasMore = true;
-        chatState.oldestLoadedTimestamp = null;
-        await loadOlderMessages(true);
-      } catch (error) {
-        status.textContent = `Error: ${toErrorMessage(error)}`;
-      }
-    })
-  );
-  scope.on(saveTokenBtn, 'click', () => {
-    ctx.state.setToken(tokenInput.value || '');
-    status.textContent = 'Token saved';
+  stream.addEventListener('scroll', () => {
+    if (stream.scrollTop > NEAR_EDGE_PX || !loaded) return;
+    loadOlder().catch((error) => setStatus(`讀不到更早的對話：${toErrorMessage(error)}`));
   });
-
-  scope.on(window, 'date:selected', (event) => {
-    const detail = event instanceof CustomEvent ? event.detail : null;
-    if (!detail || typeof detail.dateLabel !== 'string') return;
-
-    scope.run(async () => {
-      const targetLabel = detail.dateLabel;
-      status.textContent = `尋找日期: ${targetLabel}...`;
-
-      let attempts = 0;
-      const maxAttempts = 15;
-
-      while (attempts < maxAttempts) {
-        // Try to find the divider in the DOM
-        const dividers = Array.from(messages.querySelectorAll('.chat-date-divider span'));
-        const targetNode = dividers.find((span) => span.textContent === targetLabel);
-
-        if (targetNode) {
-          const dividerDiv = targetNode.parentElement;
-          if (dividerDiv) {
-            dividerDiv.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            dividerDiv.classList.remove('jump-highlight');
-            // Trigger reflow to restart animation
-            void dividerDiv.offsetWidth;
-            dividerDiv.classList.add('jump-highlight');
-            status.textContent = 'Ready';
-          }
-          return;
-        }
-
-        // If not found, load more history
-        if (!chatState.hasMore) {
-          status.textContent = `已到達最早紀錄，未找到 ${targetLabel}`;
-          return;
-        }
-
-        await loadOlderMessages(false);
-        attempts++;
-      }
-
-      status.textContent = '搜尋逾時';
-    });
+  container.addEventListener('view:show', () => {
+    if (loaded) scrollToBottom();
+    else void reload();
   });
-
-  scope.on(stream, 'scroll', () => {
-    if (scrollTicking) return;
-    scrollTicking = true;
-    requestAnimationFrame(() => {
-      scrollTicking = false;
-      if (stream.scrollTop <= TOP_LOAD_THRESHOLD_PX) {
-        void loadOlderMessages(false).then(() => fillViewportIfNeeded());
-      }
-    });
-  });
-
-  scope.on(container, 'view:show', () => {
-    scope.run(async () => {
-      try {
-        if (chatState.items.length === 0) {
-          await loadOlderMessages(true);
-        } else {
-          scrollToBottom(stream);
-        }
-      } catch (error) {
-        status.textContent = `Error: ${toErrorMessage(error)}`;
-      }
-    });
-  });
-
-  void scope.run(async () => {
-    await loadOlderMessages(true);
-  });
-
-  return () => scope.destroy();
 }

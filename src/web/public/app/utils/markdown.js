@@ -9,11 +9,11 @@ function inlineMarkdownToHtml(text) {
   });
 
   let html = escapeHtml(withTokens);
-  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_full, label, url) => {
-    const safeUrl = escapeHtml(String(url || ''));
-    const safeLabel = escapeHtml(String(label || ''));
-    return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer">${safeLabel}</a>`;
-  });
+  // html 已經跳脫過（含引號），這裡再跳脫一次會把網址裡的 & 弄壞
+  html = html.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
+  );
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   html = html.replace(/__([^_]+)__/g, '<strong>$1</strong>');
   html = html.replace(/@@INLINE_(\d+)@@/g, (_full, index) => inlineCodes[Number(index)] || '');

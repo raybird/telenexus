@@ -1,199 +1,136 @@
-import { byId } from '../utils/dom.js';
-import { escapeHtml, formatTimestamp } from '../utils/format.js';
-import { setListError } from '../utils/list.js';
-import { renderMarkdownToHtml } from '../utils/markdown.js';
-import { createViewScope } from '../utils/view.js';
+import { byId, el } from '../utils/dom.js';
+import { formatTimestamp, toErrorMessage } from '../utils/format.js';
+import { createMessage, oldestFirst } from '../utils/messages.js';
 
-function renderEmptyState(container, text) {
-  container.innerHTML = `<div class="item">${escapeHtml(text)}</div>`;
-}
+const PAGE_SIZE = 12;
 
-function scrollToBottom(container) {
-  container.scrollTop = container.scrollHeight;
-}
-
-function toConversationOrder(items) {
-  if (!Array.isArray(items)) return [];
-  if (items.length <= 1) return items;
-
-  const firstTs = Number(items[0]?.timestamp || 0);
-  const lastTs = Number(items[items.length - 1]?.timestamp || 0);
-  if (firstTs > lastTs) {
-    return [...items].reverse();
-  }
-  return items;
-}
-
-function renderMessageList(container, items) {
-  container.innerHTML = '';
-
-  if (!Array.isArray(items) || items.length === 0) {
-    renderEmptyState(container, '(none)');
-    return;
-  }
-
-  const orderedItems = toConversationOrder(items);
-  for (const item of orderedItems) {
-    const role = String(item.role || 'unknown').toLowerCase();
-    const isUser = role === 'user';
-    const row = document.createElement('div');
-    row.className = `memory-chat-row ${isUser ? 'user' : 'model'}`;
-    row.innerHTML = `
-      <div class="memory-chat-bubble ${isUser ? 'user' : 'model'}">
-        <div class="memory-chat-meta">${escapeHtml(role)} | ${escapeHtml(formatTimestamp(item.timestamp))}</div>
-        <div class="memory-chat-content">${renderMarkdownToHtml(item.content)}</div>
-      </div>
-    `;
-    container.appendChild(row);
-  }
-
-  scrollToBottom(container);
-}
-
-export function mountMemoryView(container, ctx) {
-  const scope = createViewScope();
+export function mountMemoryView(container, { services }) {
   container.innerHTML = `
-    <section class="memory-view">
-      <header class="memory-toolbar">
-        <div class="row">
-          <h2 class="title">Memory</h2>
-          <span class="muted">檢索、瀏覽與匯出歷史對話</span>
-        </div>
+    <div class="view">
+      <header class="view-head">
+        <h1>記憶</h1>
+        <button type="button" class="push" id="exportJson">匯出 JSON</button>
+        <button type="button" id="exportCsv">匯出 CSV</button>
+        <p>TeleNexus 記得的所有對話。</p>
       </header>
-
-      <section class="memory-panels">
-        <div class="panel col">
-          <div class="panel-title">搜尋記憶內容</div>
-          <div class="row">
-            <input id="searchInput" class="flex-1" placeholder="關鍵字" />
-            <button id="searchBtn">搜尋</button>
-          </div>
-          <div class="muted">可搜尋近期對話與系統回覆內容</div>
-        </div>
-        <div class="panel col">
-          <div class="panel-title">歷史操作</div>
-          <div class="row">
-            <button id="refreshHistoryBtn">刷新最新</button>
-            <button id="prevPageBtn">上一頁</button>
-            <button id="nextPageBtn">下一頁</button>
-          </div>
-          <div class="row">
-            <button id="exportJsonBtn">匯出 JSON</button>
-            <button id="exportCsvBtn">匯出 CSV</button>
-            <span id="pageInfo" class="muted ml-auto"></span>
-          </div>
-        </div>
+      <p id="memoryStatus" role="status" hidden></p>
+      <section class="stack" aria-labelledby="searchTitle">
+        <h2 id="searchTitle">搜尋</h2>
+        <search>
+          <form class="row" id="searchForm">
+            <label for="searchInput">關鍵字</label>
+            <input id="searchInput" type="search" style="flex: 1; width: 0" />
+            <button type="submit">搜尋</button>
+          </form>
+        </search>
+        <p id="searchInfo" class="muted" role="status" hidden></p>
+        <div class="messages" id="searchList" hidden></div>
       </section>
-
-      <section class="memory-content">
-        <div class="col">
-          <div>
-            <div class="muted label-gap">搜尋結果</div>
-            <div id="searchList" class="list memory-chat-list search-list-wrap"></div>
-          </div>
-          <div>
-            <div class="muted label-gap">歷史對話</div>
-            <div id="historyList" class="list memory-chat-list history-list-wrap"></div>
-          </div>
+      <section class="stack" aria-labelledby="historyTitle">
+        <div class="row">
+          <h2 id="historyTitle">歷史對話</h2>
+          <span id="pageInfo" class="muted push"></span>
+          <button type="button" id="newerPage">較新</button>
+          <button type="button" id="olderPage">較舊</button>
         </div>
+        <div class="messages" id="historyList"></div>
       </section>
-    </section>
+    </div>
   `;
 
+  const status = byId(container, '#memoryStatus');
   const searchInput = byId(container, '#searchInput');
+  const searchInfo = byId(container, '#searchInfo');
   const searchList = byId(container, '#searchList');
   const historyList = byId(container, '#historyList');
   const pageInfo = byId(container, '#pageInfo');
-
-  const searchBtn = byId(container, '#searchBtn');
-  const refreshHistoryBtn = byId(container, '#refreshHistoryBtn');
-  const prevPageBtn = byId(container, '#prevPageBtn');
-  const nextPageBtn = byId(container, '#nextPageBtn');
-  const exportJsonBtn = byId(container, '#exportJsonBtn');
-  const exportCsvBtn = byId(container, '#exportCsvBtn');
+  const newerBtn = byId(container, '#newerPage');
+  const olderBtn = byId(container, '#olderPage');
 
   let offset = 0;
-  const limit = 12;
-  let stopMemoryStream = null;
+  let stopUpdates = null;
 
-  async function doSearch() {
-    const q = (searchInput.value || '').trim();
-    if (!q) {
-      renderEmptyState(searchList, '請輸入關鍵字');
-      return;
-    }
-    const data = await ctx.services.memory.search(q, 20);
-    renderMessageList(searchList, data.items || []);
+  function setStatus(text) {
+    status.textContent = text;
+    status.hidden = !text;
+  }
+
+  function toNodes(items) {
+    return oldestFirst(items).map(
+      (item) => createMessage({ ...item, timeLabel: formatTimestamp(item.timestamp) }).node
+    );
   }
 
   async function loadHistory() {
-    const data = await ctx.services.memory.getHistory(offset, limit);
-    renderMessageList(historyList, data.items || []);
-    const total = Number(data.total || 0);
-    const page = Math.floor(offset / limit) + 1;
-    const pages = Math.max(1, Math.ceil(total / limit));
-    pageInfo.textContent = `page ${page}/${pages} total ${total}`;
-    prevPageBtn.disabled = offset <= 0;
-    nextPageBtn.disabled = !(data.hasMore === true);
-  }
-
-  async function refreshLatest() {
-    offset = 0;
-    await loadHistory();
-    if ((searchInput.value || '').trim()) {
-      await doSearch();
+    try {
+      const data = await services.memory.getHistory(offset, PAGE_SIZE);
+      const nodes = toNodes(data.items);
+      historyList.replaceChildren(
+        ...(nodes.length > 0 ? nodes : [el('p', { class: 'muted' }, '還沒有對話。')])
+      );
+      const pages = Math.max(1, Math.ceil(Number(data.total || 0) / PAGE_SIZE));
+      pageInfo.textContent = `第 ${offset / PAGE_SIZE + 1} / ${pages} 頁，共 ${data.total} 則`;
+      newerBtn.disabled = offset === 0;
+      olderBtn.disabled = data.hasMore !== true;
+      setStatus('');
+    } catch (error) {
+      setStatus(`讀不到歷史對話：${toErrorMessage(error)}`);
     }
   }
 
-  function exportMemory(format) {
-    window.open(ctx.services.memory.exportUrl(format), '_blank');
+  async function search() {
+    const text = searchInput.value.trim();
+    searchInfo.hidden = false;
+    searchList.hidden = true;
+    if (!text) {
+      searchInfo.textContent = '請輸入關鍵字。';
+      return;
+    }
+    searchInfo.textContent = '搜尋中…';
+    try {
+      const { items = [] } = await services.memory.search(text);
+      searchInfo.textContent =
+        items.length > 0
+          ? `找到 ${items.length} 則`
+          : `沒有找到「${text}」，可以試試較短的關鍵字。`;
+      searchList.replaceChildren(...toNodes(items));
+      searchList.hidden = items.length === 0;
+    } catch (error) {
+      searchInfo.textContent = `搜尋失敗：${toErrorMessage(error)}`;
+    }
   }
 
-  const onSearch = () => void doSearch().catch((e) => setListError(searchList, e));
-  const onRefreshHistory = () => void refreshLatest().catch((e) => setListError(historyList, e));
-  const onPrev = () => {
-    offset = Math.max(0, offset - limit);
-    void loadHistory().catch((e) => setListError(historyList, e));
-  };
-  const onNext = () => {
-    offset += limit;
-    void loadHistory().catch((e) => setListError(historyList, e));
-  };
-  const onSearchEnter = (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      void onSearch();
-    }
-  };
+  function turnPage(delta) {
+    offset = Math.max(0, offset + delta);
+    void loadHistory();
+  }
 
-  scope.on(searchBtn, 'click', onSearch);
-  scope.on(refreshHistoryBtn, 'click', onRefreshHistory);
-  scope.on(prevPageBtn, 'click', onPrev);
-  scope.on(nextPageBtn, 'click', onNext);
-  scope.on(exportJsonBtn, 'click', () => exportMemory('json'));
-  scope.on(exportCsvBtn, 'click', () => exportMemory('csv'));
-  scope.on(searchInput, 'keydown', onSearchEnter);
-  scope.on(container, 'view:show', () => {
-    onRefreshHistory();
+  function exportAs(format) {
+    setStatus('匯出中…');
+    services.memory
+      .exportAs(format)
+      .then(() => setStatus('已下載。'))
+      .catch((error) => setStatus(`匯出失敗：${toErrorMessage(error)}`));
+  }
+
+  byId(container, '#searchForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    void search();
   });
+  newerBtn.addEventListener('click', () => turnPage(-PAGE_SIZE));
+  olderBtn.addEventListener('click', () => turnPage(PAGE_SIZE));
+  byId(container, '#exportJson').addEventListener('click', () => exportAs('json'));
+  byId(container, '#exportCsv').addEventListener('click', () => exportAs('csv'));
 
-  stopMemoryStream = ctx.services.memory.streamUpdates({
-    snapshot() {
-      onRefreshHistory();
-    },
-    update() {
-      onRefreshHistory();
-    }
+  container.addEventListener('view:show', () => {
+    void loadHistory();
+    stopUpdates ??= services.memory.streamUpdates(
+      {
+        // 正在看較舊的頁時不換頁
+        update: () => void (offset === 0 && loadHistory())
+      },
+      () => (stopUpdates = null)
+    );
   });
-
-  renderEmptyState(searchList, '請輸入關鍵字');
-  void loadHistory();
-
-  return () => {
-    if (typeof stopMemoryStream === 'function') {
-      stopMemoryStream();
-      stopMemoryStream = null;
-    }
-    scope.destroy();
-  };
+  container.addEventListener('view:hide', () => stopUpdates?.());
 }

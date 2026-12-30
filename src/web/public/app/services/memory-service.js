@@ -1,38 +1,21 @@
-export function createMemoryService(api, state) {
+export function createMemoryService(api) {
+  const query = (params) => new URLSearchParams(params).toString();
+
   return {
-    async getRecent(limit = 12) {
-      return api.request(`/api/memory/recent?limit=${encodeURIComponent(String(limit))}`);
-    },
-    async search(query, limit = 20) {
-      const q = (query || '').trim();
-      if (!q) {
-        return { ok: true, items: [] };
-      }
-      return api.request(
-        `/api/memory/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(String(limit))}`
-      );
-    },
-    async getHistory(offset = 0, limit = 12) {
-      return api.request(
-        `/api/memory/history?offset=${encodeURIComponent(String(offset))}&limit=${encodeURIComponent(String(limit))}`
-      );
-    },
-    async getHistoryBefore(beforeTimestamp, limit = 12) {
-      const base = `/api/memory/history?limit=${encodeURIComponent(String(limit))}`;
-      if (!Number.isFinite(beforeTimestamp) || beforeTimestamp <= 0) {
-        return api.request(base);
-      }
-      return api.request(
-        `${base}&beforeTimestamp=${encodeURIComponent(String(Math.floor(beforeTimestamp)))}`
-      );
-    },
-    streamUpdates(handlers) {
-      return api.openSse('/api/memory/stream', handlers);
-    },
-    exportUrl(format) {
-      const token = state.getToken();
-      const extra = token ? `&token=${encodeURIComponent(token)}` : '';
-      return `/api/memory/export?format=${encodeURIComponent(format)}${extra}`;
-    }
+    search: (text, limit = 20) =>
+      api.request(`/api/memory/search?${query({ q: text, limit: String(limit) })}`),
+    getHistory: (offset = 0, limit = 12) =>
+      api.request(`/api/memory/history?${query({ offset: String(offset), limit: String(limit) })}`),
+    /** 比 `before`（毫秒）更早的訊息；沒有給就從最新的開始。 */
+    getHistoryBefore: (before, limit) =>
+      api.request(
+        `/api/memory/history?${query({
+          limit: String(limit),
+          ...(before ? { beforeTimestamp: String(Math.floor(before)) } : {})
+        })}`
+      ),
+    streamUpdates: (handlers, onEnd) => api.openSse('/api/memory/stream', handlers, onEnd),
+    exportAs: (format) =>
+      api.download(`/api/memory/export?${query({ format })}`, `telenexus-memory.${format}`)
   };
 }

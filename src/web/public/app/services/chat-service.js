@@ -1,7 +1,6 @@
 export function createChatService(api) {
   return {
-    streamMessage(message, handlers) {
-      return api.streamChat(message, handlers);
-    }
+    streamMessage: (message, handlers) => api.streamChat(message, handlers),
+    stop: (requestId) => api.sendJson('POST', '/api/chat/stop', { requestId })
   };
 }

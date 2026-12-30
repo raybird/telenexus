@@ -1,14 +1,12 @@
-const ROUTES = new Set(['chat', 'memory', 'schedules', 'status']);
+export const ROUTE_TITLES = {
+  chat: '聊天',
+  schedules: '排程',
+  models: '模型',
+  memory: '記憶',
+  status: '狀態'
+};
 
 export function normalizeRouteFromHash(hash) {
-  const raw = (hash || '').trim();
-  const route = raw.replace(/^#\/?/, '').split('?')[0];
-  if (!route) return 'chat';
-  return ROUTES.has(route) ? route : 'chat';
-}
-
-export function ensureHashRoute() {
-  if (!window.location.hash) {
-    window.location.hash = '#/chat';
-  }
+  const route = (hash || '').trim().replace(/^#\/?/, '').split('?')[0];
+  return Object.hasOwn(ROUTE_TITLES, route) ? route : 'chat';
 }

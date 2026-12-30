@@ -25,3 +25,34 @@ test('處理請求時發生沒接住的例外：回 500 並留下紀錄，服務
     assert.equal((await rawRequest(port, {})).status, 200);
   });
 });
+
+test('SCN-004：對外開放又沒有 token 時，頁面設定帶有警告旗標', async () => {
+  const configOf = (body: string) =>
+    JSON.parse(
+      /<script type="application\/json" id="appConfig">([\s\S]*?)<\/script>/.exec(body)?.[1] ?? ''
+    );
+  await withWebServer({ exposedWithoutToken: true }, async ({ port }) => {
+    assert.equal(configOf((await rawRequest(port, { path: '/' })).body).exposedWithoutToken, true);
+  });
+  await withWebServer({}, async ({ port }) => {
+    assert.equal(configOf((await rawRequest(port, { path: '/' })).body).exposedWithoutToken, false);
+  });
+});
+
+test('SCN-010：頁面引用的每個模組與樣式都拿得到', async () => {
+  await withWebServer({}, async ({ port }) => {
+    const seen = new Set<string>();
+    const visit = async (url: string): Promise<void> => {
+      if (seen.has(url)) return;
+      seen.add(url);
+      const res = await rawRequest(port, { path: url });
+      assert.equal(res.status, 200, url);
+      for (const match of res.body.matchAll(/^(?:import|\} from) .*?'(\.[^']+)';$/gm)) {
+        await visit(new URL(match[1] ?? '', `http://x${url}`).pathname);
+      }
+    };
+    await visit('/app/styles.css');
+    await visit('/app/main.js');
+    assert.ok(seen.size >= 18, [...seen].join('\n'));
+  });
+});

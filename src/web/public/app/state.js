@@ -1,65 +1,38 @@
 const STORAGE_TOKEN_KEY = 'telenexus_web_token';
 const STORAGE_THEME_KEY = 'telenexus_theme';
 
-function getInitialTheme() {
-  const saved = window.localStorage.getItem(STORAGE_THEME_KEY);
-  if (saved === 'dark' || saved === 'light') return saved;
-  if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-    return 'dark';
-  }
-  return 'light';
-}
-
 export function createState(config = {}) {
-  const state = {
-    route: 'chat',
-    token: window.localStorage.getItem(STORAGE_TOKEN_KEY) || '',
-    theme: getInitialTheme(),
-    health: { online: false, updatedAt: 0 },
-    config: {
-      errorThreshold: Number.isFinite(config.alertErrorThreshold)
-        ? Number(config.alertErrorThreshold)
-        : 1,
-      runnerWarnThreshold: Number.isFinite(config.alertRunnerSuccessWarnThreshold)
-        ? Number(config.alertRunnerSuccessWarnThreshold)
-        : 80
-    }
-  };
+  let token = window.localStorage.getItem(STORAGE_TOKEN_KEY) || '';
 
   return {
-    get() {
-      return state;
+    config: {
+      errorThreshold: Number(config.alertErrorThreshold ?? 1),
+      runnerWarnThreshold: Number(config.alertRunnerSuccessWarnThreshold ?? 80),
+      exposedWithoutToken: config.exposedWithoutToken === true
     },
-    setRoute(route) {
-      state.route = route;
+    getToken: () => token,
+    setToken(value) {
+      token = value.trim();
+      if (token) window.localStorage.setItem(STORAGE_TOKEN_KEY, token);
+      else window.localStorage.removeItem(STORAGE_TOKEN_KEY);
     },
-    setToken(token) {
-      state.token = token.trim();
-      if (state.token) {
-        window.localStorage.setItem(STORAGE_TOKEN_KEY, state.token);
-      } else {
-        window.localStorage.removeItem(STORAGE_TOKEN_KEY);
-      }
-    },
-    getToken() {
-      return state.token;
+    /** 'light'、'dark'，或沒有指定時的 'system'。 */
+    getTheme() {
+      const saved = window.localStorage.getItem(STORAGE_THEME_KEY);
+      return saved === 'light' || saved === 'dark' ? saved : 'system';
     },
     setTheme(theme) {
-      state.theme = theme === 'dark' ? 'dark' : 'light';
-      window.localStorage.setItem(STORAGE_THEME_KEY, state.theme);
-      document.documentElement.setAttribute('data-theme', state.theme);
+      if (theme === 'light' || theme === 'dark') {
+        window.localStorage.setItem(STORAGE_THEME_KEY, theme);
+      } else {
+        window.localStorage.removeItem(STORAGE_THEME_KEY);
+      }
+      this.applyTheme();
     },
-    getTheme() {
-      return state.theme;
-    },
-    toggleTheme() {
-      const next = state.theme === 'dark' ? 'light' : 'dark';
-      this.setTheme(next);
-      return next;
-    },
-    setHealth(online) {
-      state.health.online = online;
-      state.health.updatedAt = Date.now();
+    applyTheme() {
+      const theme = this.getTheme();
+      if (theme === 'system') document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.setAttribute('data-theme', theme);
     }
   };
 }

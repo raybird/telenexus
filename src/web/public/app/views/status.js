@@ -1,91 +1,102 @@
-import { byId } from '../utils/dom.js';
+import { byId, el } from '../utils/dom.js';
 import { toErrorMessage } from '../utils/format.js';
-import { createViewScope } from '../utils/view.js';
 
-export function mountStatusView(container, ctx) {
-  const scope = createViewScope();
+const SNAPSHOTS = [
+  ['runtime', '執行環境'],
+  ['provider', '模型供應'],
+  ['scheduler', '排程'],
+  ['runner', 'AI 執行服務'],
+  ['error', '錯誤'],
+  ['memory', '記憶'],
+  ['memoria', 'Memoria 長期記憶'],
+  ['memoryIntent', '記憶判斷'],
+  ['promptSession', '提示與對話階段']
+];
+
+const YES_NO = { yes: '正常', no: '連不到' };
+
+function describeModelHealth(raw) {
+  if (!raw) return '尚未檢查';
+  return raw.includes('✅') ? '正常' : raw;
+}
+
+export function mountStatusView(container, { services }) {
   container.innerHTML = `
-    <h2 class="title pad-view">Status</h2>
-    <div class="row mb-md">
-      <button id="refreshBtn">刷新</button>
-      <span class="muted" id="statusMsg"></span>
-    </div>
-
-    <div class="grid-4" id="metrics"></div>
-
-    <div class="grid-2 mt-md">
-      <section class="col">
-        <strong>runtime-status.md</strong>
-        <pre id="runtime" class="snapshot"></pre>
+    <div class="view">
+      <header class="view-head">
+        <h1>狀態</h1>
+        <button type="button" class="push" id="refreshStatus">重新整理</button>
+        <p id="statusInfo" role="status"></p>
+      </header>
+      <dl class="facts" id="facts"></dl>
+      <section class="stack" aria-labelledby="issuesTitle">
+        <h2 id="issuesTitle">最近的錯誤</h2>
+        <ul class="list" id="issues"></ul>
       </section>
-      <section class="col">
-        <strong>scheduler-status.md</strong>
-        <pre id="scheduler" class="snapshot"></pre>
-      </section>
-      <section class="col">
-        <strong>provider-status.md</strong>
-        <pre id="provider" class="snapshot"></pre>
-      </section>
-      <section class="col">
-        <strong>runner-status.md</strong>
-        <pre id="runner" class="snapshot"></pre>
-      </section>
-      <section class="col">
-        <strong>memory-status.md</strong>
-        <pre id="memory" class="snapshot"></pre>
-      </section>
+      <details class="snapshots">
+        <summary>原始快照</summary>
+        <div id="snapshots"></div>
+      </details>
     </div>
   `;
 
-  const refreshBtn = byId(container, '#refreshBtn');
-  const statusMsg = byId(container, '#statusMsg');
-  const metrics = byId(container, '#metrics');
-  const runtime = byId(container, '#runtime');
-  const scheduler = byId(container, '#scheduler');
-  const provider = byId(container, '#provider');
-  const runner = byId(container, '#runner');
-  const memory = byId(container, '#memory');
+  const info = byId(container, '#statusInfo');
+  const facts = byId(container, '#facts');
+  const issues = byId(container, '#issues');
+  const snapshots = byId(container, '#snapshots');
 
-  function renderMetrics(st) {
-    const providerInfo = st.provider || {};
-    const schedulerInfo = st.scheduler || {};
-    const runnerInfo = st.runner || {};
-    const memoryInfo = st.memory || {};
-    const errorInfo = st.error || {};
-    const issues = Array.isArray(errorInfo.recentIssues) ? errorInfo.recentIssues : [];
-
-    const cards = [
-      ['Provider', providerInfo.provider || '-'],
-      ['Model', providerInfo.model || '-'],
-      ['Active Schedules', String(schedulerInfo.activeSchedules || 0)],
-      ['Runner Success', runnerInfo.success_rate || '-'],
-      ['Archive Sessions', memoryInfo.archive_total_sessions || '-'],
-      ['Archive Gap 24h', memoryInfo.archive_estimated_gap_recent_24h || '-'],
-      ['Recent Errors', String(issues.length)]
+  function showFacts(data) {
+    const { provider = {}, scheduler = {}, runner = {}, memoria = {}, error = {} } = data;
+    const recent = error.recentIssues ?? [];
+    const health = describeModelHealth(provider.model_health);
+    const memoriaState = YES_NO[memoria.endpoint_reachable] ?? '不明';
+    const rows = [
+      ['目前模型', provider.model ?? '不明'],
+      ['模型健康檢查', health, health !== '正常' && health !== '尚未檢查'],
+      ['啟用中的排程', `${scheduler.activeSchedules ?? 0} 個`],
+      ['AI 執行成功率', runner.success_rate ?? '還沒有紀錄'],
+      ['長期記憶服務', memoriaState, memoriaState === '連不到'],
+      ['最近的錯誤', `${recent.length} 筆`, recent.length > 0]
     ];
-    metrics.innerHTML = '';
-    for (const [k, v] of cards) {
-      const div = document.createElement('div');
-      div.className = 'metric';
-      div.innerHTML = `<div class="k">${k}</div><div class="v">${v}</div>`;
-      metrics.appendChild(div);
-    }
+    facts.replaceChildren(
+      ...rows.map(([name, value, bad]) =>
+        el('div', { class: bad ? 'bad' : undefined }, el('dt', {}, name), el('dd', {}, value))
+      )
+    );
+    issues.replaceChildren(
+      ...(recent.length > 0
+        ? recent.map((item) =>
+            el(
+              'li',
+              { class: 'issue' },
+              el('div', { class: 'muted' }, `${item.at}　${item.scope}`),
+              item.message
+            )
+          )
+        : [el('li', { class: 'muted' }, '沒有錯誤。')])
+    );
   }
 
   async function load() {
-    const data = await ctx.services.status.getStatus();
-    runtime.textContent = data.snapshots?.runtime || '(empty)';
-    scheduler.textContent = data.snapshots?.scheduler || '(empty)';
-    provider.textContent = data.snapshots?.provider || '(empty)';
-    runner.textContent = data.snapshots?.runner || '(empty)';
-    memory.textContent = data.snapshots?.memory || '(empty)';
-    renderMetrics(data.structured || {});
-    statusMsg.textContent = `Updated: ${new Date().toLocaleString('zh-TW')}`;
+    try {
+      const data = await services.status.getStatus();
+      showFacts(data.structured ?? {});
+      snapshots.replaceChildren(
+        ...SNAPSHOTS.map(([key, name]) =>
+          el(
+            'details',
+            {},
+            el('summary', {}, name),
+            el('pre', { tabindex: 0 }, data.snapshots?.[key] || '（沒有資料）')
+          )
+        )
+      );
+      info.textContent = `更新於 ${new Date().toLocaleTimeString('zh-TW')}`;
+    } catch (error) {
+      info.textContent = `讀不到狀態：${toErrorMessage(error)}`;
+    }
   }
 
-  const onRefresh = () => void load().catch((e) => (statusMsg.textContent = toErrorMessage(e)));
-  scope.on(refreshBtn, 'click', onRefresh);
-  void load().catch((e) => (statusMsg.textContent = toErrorMessage(e)));
-
-  return () => scope.destroy();
+  byId(container, '#refreshStatus').addEventListener('click', () => void load());
+  container.addEventListener('view:show', () => void load());
 }
