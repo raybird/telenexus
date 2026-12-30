@@ -29,6 +29,11 @@
 - [Issue 0009：opencode session 保留期清理](./issues/issue-0009/README.md) — 已完成：2026-10-16 合併；設定與行為見 `docs/configuration-reference.md` 的「opencode session 保留期清理」。
 - [Issue 0014：VACUUM 後 WAL 檔不縮小](./issues/issue-0014/README.md) — 已完成：2026-10-18 合併；v2.30.0 回收後 WAL 長到整庫大小，修正為回收後同一輪截斷 WAL，行為見 `docs/configuration-reference.md` 的「opencode session 保留期清理」。
 
+### 我想看桌面 GUI 規劃
+
+- [Issue 0034：Web Console 改版與預設只開放本機](./issues/issue-0034/README.md)
+- [Issue 0035：Linux 桌面控制程式](./issues/issue-0035/README.md)
+
 ### 我想看網頁工具替換方案
 
 - [Issue 0010：HTTP 優先＋Chrome DevTools MCP](./issues/issue-0010/README.md) — 已完成：PR #11 於 2026-10-05 合併並隨 v2.28.0 發佈。
