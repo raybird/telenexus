@@ -104,6 +104,17 @@ curl -fsSL https://raw.githubusercontent.com/raybird/telenexus/main/scripts/inst
 
 `--upgrade` 會重新下載最新 bundle 覆蓋部署檔（`.env`、`ai-config.yaml`、`data/`、`workspace/` 完整保留），然後 `docker compose pull` 拉新映像並 `--force-recreate` 換上。
 
+### Web Console 預設只開放本機（issue 0034）
+
+升級到含 issue 0034 的版本後，Web Console 只有安裝的那台電腦連得到，`http://127.0.0.1:3030` 照常使用。**原本從手機或其他電腦開啟的人，升級後會連不到**，要在 `.env` 加上：
+
+```env
+WEB_PUBLISH_ADDR=0.0.0.0
+WEB_AUTH_TOKEN=<自訂的長字串>
+```
+
+再執行 `docker compose up -d`，並在那台裝置的「設定」填入 token。以自訂主機名稱（例如 `nexus.lan`）開啟而且不帶 token 時，要另外登記 `WEB_ALLOWED_HOSTS`。經反向代理使用時必須設 token。`.env` 裡舊的 `WEB_BIND=0.0.0.0` 可以留著，不影響對外開放的範圍。
+
 ### 內建技能與 bot 指引檔（issue 0032）
 
 適用含 issue 0032 的版本。內建技能不再複製到 workspace：啟動時在 `workspace/.opencode/skills/` 為每個內建技能建 symlink，指向容器內唯讀的 `/app/skills/{name}`（部署目錄的 `skills/`），內建技能永遠是 bundle 的版本。從主機看，這些 link 指向容器路徑，在主機上是斷的，屬正常現象。
@@ -222,6 +233,7 @@ bash scripts/install.sh --upgrade --version v2.21.0 --dry-run
 
 ## 疑難排解
 
+- **其他裝置連不到 Web Console**：預設只開放本機，見[升級一節](#web-console-預設只開放本機issue-0034)
 - **`docker compose pull` 出現 denied**：GHCR package 需為 public；或 `docker login ghcr.io` 後再試
 - **容器啟動即退出，log 出現權限錯誤**：確認 `.env` 的 `PUID`/`PGID` 與部署目錄擁有者一致；歷史部署若曾以 root 寫入 `data/`、`workspace/`，entrypoint 會自動修正頂層目錄，深層殘留可 `sudo chown -R $(id -u):$(id -g) data workspace`
 - **升級後想確認版本**：Web Console `#/status` 的 `APP_GIT_SHA` / `APP_BUILD_TIME`，或 `docker compose images`

@@ -105,6 +105,8 @@ docker compose logs -f telenexus
 
 `http://127.0.0.1:3030`
 
+可以聊天（隨時停止）、管理排程（不必會寫 cron）、切換模型、搜尋記憶與查看狀態。預設只有這台電腦連得到；要從其他裝置使用，在 `.env` 設 `WEB_PUBLISH_ADDR=0.0.0.0` 與 `WEB_AUTH_TOKEN`。
+
 ---
 
 ## 指令速查

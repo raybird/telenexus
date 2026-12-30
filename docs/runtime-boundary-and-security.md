@@ -251,6 +251,16 @@ Web Console 的頁面與 `/api/*` 不在這個伺服器上，所以 `WEB_AUTH_TO
 - telenexus 的 opencode 以 YOLO 模式執行，它的 bash 讀得到唯讀掛載的金鑰，也讀得到 Bot Token。模型可以請 tunnel-manager 開 Tunnel，但開出來的仍然只有需要 `initData` 的面板，與 Bot Token 本來就暴露在同一個容器裡的風險相同。
 - 停止容器時：tunnel-manager 收到 SIGTERM 會收掉 cloudflared。telenexus 的關閉流程不還原選單按鈕，由下次啟動的 `boot()` 停掉殘留的 Tunnel 並還原。
 
+### Web Console 的存取範圍（issue 0034）
+
+2026-12-30：Compose 預設把 Web Console 綁在主機的 `127.0.0.1`。在這之前綁所有網路介面，區網裡任何裝置都能操作。
+
+- **能做的事等於使用者本人**：聊天會執行 opencode 的工具，所以連得到 Web Console 又通過檢查的人，權限等同 `ALLOWED_USER_ID`。
+- **內網只看實際連線來源**。帶有代理轉送標頭的請求不算內網，一律要 token。Docker Desktop、rootless Docker 或經 userland proxy 轉送時，外部連線在容器裡看起來可能來自內網，所以連接埠可以從網際網路連到時不要開 `WEB_TRUST_PRIVATE_NETWORK`。
+- **其他網站不能借用使用者的瀏覽器**：沒帶有效 token 的請求會核對主機名稱（防 DNS rebinding）與請求出處（防跨站請求）。
+- **沒有設 token 時，同一台電腦上的所有程式與帳號都能操作**。多人共用的主機請設 `WEB_AUTH_TOKEN`。
+- 頁面以 CSP 限制只能載入自己的檔案，並禁止被其他網站嵌入。
+
 ### dev/prod 模式說明
 
 - 開發模式以 `npm run docker:dev` 啟動：在 `docker-compose.yml` 上疊 `docker-compose.dev.yml`，把 `telenexus`/`agent-runner` 切到 Dockerfile 的 `dev` stage（`npm run dev` + tsx watch + 唯讀掛載 `./src`）。只用 `docker-compose.yml` 就是 production 路徑。

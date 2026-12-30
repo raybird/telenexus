@@ -100,6 +100,18 @@ CONTEXT_REFRESH_MS=60000
 
 `.env` 只放 `PANEL_ENABLED`；`PANEL_BIND`、`PANEL_PORT` 由 compose 的 `environment:` 固定，寫在 `.env` 蓋不過去。`TUNNEL_*` 也由 compose 設定，`tunnel-manager` 不讀 `.env`。主機要能連到 Cloudflare。
 
+## Web Console 的存取範圍（issue 0034）
+
+| 變數 | 預設 | 說明 |
+| --- | --- | --- |
+| `WEB_PUBLISH_ADDR` | `127.0.0.1` | Compose 在主機上綁定的位址。`0.0.0.0` 讓其他裝置也連得到，請同時設 `WEB_AUTH_TOKEN` |
+| `WEB_AUTH_TOKEN` | 空 | 設了之後 `/api/*` 要帶 token |
+| `WEB_TRUST_PRIVATE_NETWORK` | `false` | 設了 token 時，從內網直接連入的請求可以免 token；經過代理轉送的一律要 |
+| `WEB_ALLOWED_HOSTS` | 空 | 除了 `localhost` 與 IP 位址之外允許的主機名稱，逗號分隔 |
+| `WEB_BIND` | 容器內 `0.0.0.0`、主機執行 `127.0.0.1` | 程式監聽的位址。Docker 部署不用設：改成 `127.0.0.1` 會讓主機連不進容器 |
+
+檢查順序與常見情況見 [Web Console Reference](./web-console-reference.md#誰連得到)。
+
 ## ai-config.yaml（passthrough_commands）
 
 可在 `ai-config.yaml` 設定要直通給底層 CLI/Agent 的 slash 指令：

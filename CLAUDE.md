@@ -120,7 +120,9 @@ Chat traffic routing is controlled by `CHAT_USE_RUNNER_PERCENT` (0-100) with per
 | `src/services/interaction-guard.ts`          | 多步驟互動的 per-user in-memory state；`CommandRouter` 在 dispatch 前 consult，`/abort` 自動 clear                                                                                                                      |
 | `src/services/pinned-status-manager.ts`      | 維護釘選訊息（節流 5s）；`pinned-status.ts` 接事件與快照計時器，`Recent errors (24h)` 取自 `runtime_issues`；`PINNED_STATUS_ENABLED=false` 可停用                                                                       |
 | `src/connectors/telegram.ts`                 | Telegraf-based connector implementing `Connector` interface                                                                                                                                                             |
-| `src/web/server.ts`                          | Built-in Web Console (HTTP, default port 3030)                                                                                                                                                                          |
+| `src/web/server.ts`                          | Built-in Web Console (HTTP, default port 3030; Compose publishes it on `WEB_PUBLISH_ADDR`, default `127.0.0.1`). Vanilla JS frontend in `src/web/public/`, no build step |
+| `src/web/request-guard.ts`                   | issue 0034：`/api/*` 的存取檢查。有效 token 直接放行；否則內網信任只看 socket 來源、帶代理轉送標頭就不算內網，再核對主機名稱（localhost、IP、`WEB_ALLOWED_HOSTS`）與請求出處。新增 `/api/*` 路由不必自己檢查，但要放在這道檢查之後 |
+| `src/core/turn-control.ts`                   | issue 0034：呼叫端停止單一聊天回合（`raw.stopSignal`）與得知失敗原因（`raw.onTurnProblem`）。和 `/abort` 的 `executionQueue.cancel()` 不同：後者會清掉同一位使用者正在執行的排程。使用者停止不記 runtime issue |
 | `src/types/index.ts`                         | Shared interfaces: `UnifiedMessage`, `Connector`, `UserProfile`                                                                                                                                                         |
 
 ### Configuration

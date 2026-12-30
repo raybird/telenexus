@@ -110,8 +110,12 @@ TeleNexus 目前是一套本地 AI control plane，而不是單純的 Telegram b
   - 排程輸出同樣會寫入記憶並可 enqueue Memoria sync
   - 以 `chatStructured()` 執行，結果一律經 `sendFoldedReply()` 以 MarkdownV2 送出，第一行是 `🕐 [排程: 名稱]`；有過程時與聊天相同摺疊
 - `src/web/server.ts`
-  - 提供 chat、memory、schedule、status API
+  - 提供 chat、memory、schedule、model、status API
   - 提供 SSE stream 與靜態 Web Console
+- `src/web/request-guard.ts`
+  - `/api/*` 的存取檢查：token、內網來源、主機名稱與請求出處
+- `src/web/model-routes.ts`、`src/web/schedule-input.ts`
+  - 模型 API（與面板共用 `model-config.ts`）與排程欄位檢查
 - `src/web/public/app/*`
   - 純 vanilla JS 的前端頁面與資料服務
 
@@ -194,9 +198,9 @@ TeleNexus 目前是一套本地 AI control plane，而不是單純的 Telegram b
 
 ### 3. Web Console
 
-1. 使用者從 `#/chat`、`#/memory`、`#/schedules`、`#/status` 操作
-2. 前端呼叫 `src/web/server.ts` 提供的 `/api/*`
-3. Web chat 走與 Telegram 相同的 message pipeline
+1. 使用者從 `#/chat`、`#/schedules`、`#/models`、`#/memory`、`#/status` 操作
+2. 前端呼叫 `src/web/server.ts` 提供的 `/api/*`，先經 `request-guard.ts` 檢查
+3. Web chat 走與 Telegram 相同的 message pipeline；停止時以 `src/core/turn-control.ts` 只結束這一則，不動同一位使用者的排程
 4. Status 頁直接讀取 `workspace/context/*.md` 的結構化快照
 
 ### 4. 模型面板

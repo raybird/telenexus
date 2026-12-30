@@ -39,6 +39,9 @@ src/
 ├── web/public/               # 可改：頁面、樣式與各 view
 ├── web/panel-*、panel-public/ # 不可觸及：Telegram 面板的公開面
 ├── core/model-config.ts      # 沿用，不改行為
+├── core/turn-control.ts      # 新檔：只停止單一聊天回合
+├── core/message-pipeline*.ts # 可改：接上停止訊號與失敗原因，Telegram 行為不變
+├── core/scheduler.ts         # 可改：新增預覽執行時間
 └── main.ts                   # 可改：傳入新設定
 ```
 
@@ -133,7 +136,7 @@ Feature: 簡單好用而且預設安全的 Web Console
 
 ## Gherkin 核准紀錄
 
-- **核准 commit**: `待提交`
+- **核准 commit**: `a8e597d`
 - **核准來源**: 2026-12-30 使用者回覆「好，開這兩個 issue 並寫好驗收條件」，授權建立 issue 與撰寫驗收條件。同日使用者看過條列後回覆「核准」（SCN-001～010）
 
 全部 Scenario 於 2026-12-30 核准
@@ -159,9 +162,10 @@ Feature: 簡單好用而且預設安全的 Web Console
 |---|---|
 | 2026-12-30 | 建立，驗收條件待核准 |
 | 2026-12-30 | 核准 SCN-001～010 |
+| 2026-12-30 | 實作步驟 1～6 完成；停止聊天改用單則的停止訊號，不沿用 `/abort`（原因見 implementation-plan） |
 
 ---
 **建立日期**: 2026-12-30  
 **分級**: Medium  
 **風險**: High  
-**狀態**: 待實作
+**狀態**: 實作中
