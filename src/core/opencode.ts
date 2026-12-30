@@ -502,7 +502,8 @@ ${text}
       // 摘要會在上游 429 時無限期掛著（chat 路徑至少還有 30 分鐘的保險絲）。
       const { stdout, stderr } = await runProcess('opencode', [...args, prompt], {
         timeoutMs: getOpencodeTaskTimeoutMs(),
-        abortOnStderr: OPENCODE_RATE_LIMIT_ABORT
+        abortOnStderr: OPENCODE_RATE_LIMIT_ABORT,
+        ...(options?.signal ? { signal: options.signal } : {})
       });
 
       this.logStderr('Summarize', stderr);

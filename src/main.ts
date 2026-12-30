@@ -11,6 +11,7 @@ import { MemoriaSyncBridge } from './core/memoria-sync.js';
 import { createMessagePipeline } from './core/message-pipeline.js';
 import { Scheduler } from './core/scheduler.js';
 import { startWebServer } from './web/server.js';
+import { isLoopbackAddress, parseAllowedHosts } from './web/request-guard.js';
 import { PanelSessions } from './web/panel-auth.js';
 import { startPanelServer, type PanelServerHandle } from './web/panel-server.js';
 import { PanelController } from './services/panel-controller.js';
@@ -230,8 +231,15 @@ async function bootstrap() {
   const webPort = getWebPort();
   const webAuthToken = process.env.WEB_AUTH_TOKEN?.trim();
 
-  if (webEnabled && !webAuthToken) {
-    console.warn('[Security] Web Console 已啟用但 WEB_AUTH_TOKEN 未設定,任何人均可存取 Web UI。');
+  // 容器內的 WEB_BIND 一定是 0.0.0.0，主機上對誰開放由 Compose 的 WEB_PUBLISH_ADDR 決定（issue 0034）。
+  const webPublishAddr = process.env.WEB_PUBLISH_ADDR?.trim() || webHost;
+  const webExposedWithoutToken = webEnabled && !webAuthToken && !isLoopbackAddress(webPublishAddr);
+
+  if (webExposedWithoutToken) {
+    console.warn(
+      `[Security] Web Console 對其他裝置開放（${webPublishAddr}），但沒有設定 token，連得到的人都能操作。` +
+        '請在 .env 設定 WEB_AUTH_TOKEN，或把 WEB_PUBLISH_ADDR 改回 127.0.0.1，再重建服務。'
+    );
   }
   const webUserId = process.env.WEB_USER_ID?.trim() || ALLOWED_USER_ID;
   const webTrustPrivateNetwork = getWebTrustPrivateNetwork();
@@ -344,6 +352,8 @@ async function bootstrap() {
     port: webPort,
     ...(webAuthToken ? { authToken: webAuthToken } : {}),
     trustPrivateNetwork: webTrustPrivateNetwork,
+    allowedHosts: parseAllowedHosts(process.env.WEB_ALLOWED_HOSTS),
+    exposedWithoutToken: webExposedWithoutToken,
     alertErrorThreshold: webAlertErrorThreshold,
     alertRunnerSuccessWarnThreshold: webAlertRunnerSuccessWarnThreshold,
     defaultUserId: webUserId,

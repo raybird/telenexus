@@ -124,7 +124,9 @@ for (const filename of ['docker-compose.yml', 'docker-compose.release.yml']) {
     assert.equal(env.TUNNEL_MANAGER_URL, 'http://tunnel-manager:8790');
     assert.equal(env.TUNNEL_KEY_FILE, `${KEY_DIR}/key`);
     // 面板連接埠不對主機開放：ports 只有 Web Console
-    assert.deepEqual(main.ports, ['${WEB_PORT:-3030}:${WEB_PORT:-3030}']);
+    assert.deepEqual(main.ports, [
+      '${WEB_PUBLISH_ADDR:-127.0.0.1}:${WEB_PORT:-3030}:${WEB_PORT:-3030}'
+    ]);
     assert.ok(main.volumes?.includes(`tunnel_key:${KEY_DIR}:ro`), 'telenexus 唯讀掛金鑰');
     // telenexus 自己定義 volumes 會蓋掉共用清單，所以要確認共用的掛載一個都沒少
     for (const v of runner.volumes ?? []) {

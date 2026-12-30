@@ -79,6 +79,8 @@ function withScheduleTimeout<T>(
   });
 }
 
+export type CronPreview = { timezone: string; runs: number[] };
+
 export class Scheduler {
   private jobs: Map<number, Cron> = new Map();
   private systemJobs: Map<string, Cron> = new Map();
@@ -288,6 +290,17 @@ export class Scheduler {
     } catch (error) {
       log.error('job.start-failed', { scheduleId: schedule.id, name: schedule.name, error });
     }
+  }
+
+  /**
+   * 依排程實際使用的時區，算出接下來幾次執行時間；不會建立排程。
+   * cron 不合法時丟出例外；合法但永遠不會執行（例如 2 月 30 日）時 runs 是空的。
+   */
+  previewCron(cron: string, count: number = 3): CronPreview {
+    this.validateCronExpression(cron);
+    const timezone = this.getTimezone();
+    const runs = new Cron(cron.trim(), { timezone, paused: true }).nextRuns(count);
+    return { timezone, runs: runs.map((run) => run.getTime()) };
   }
 
   private validateCronExpression(cron: string): void {

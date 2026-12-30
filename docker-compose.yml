@@ -67,6 +67,9 @@ services:
       WEB_ENABLED: ${WEB_ENABLED:-true}
       WEB_BIND: ${WEB_BIND:-0.0.0.0}
       WEB_PORT: ${WEB_PORT:-3030}
+      # 只用來判斷要不要顯示「對外開放卻沒有 token」的警告；實際開放範圍由下面的 ports 決定。
+      WEB_PUBLISH_ADDR: ${WEB_PUBLISH_ADDR:-127.0.0.1}
+      WEB_ALLOWED_HOSTS: ${WEB_ALLOWED_HOSTS:-}
       WEB_AUTH_TOKEN: ${WEB_AUTH_TOKEN:-}
       WEB_TRUST_PRIVATE_NETWORK: ${WEB_TRUST_PRIVATE_NETWORK:-false}
       WEB_ALERT_ERROR_THRESHOLD: ${WEB_ALERT_ERROR_THRESHOLD:-1}
@@ -99,7 +102,8 @@ services:
       - ./bot/AGENTS.md:/app/workspace/AGENTS.md:ro
       - tunnel_key:/run/telenexus-tunnel:ro
     ports:
-      - ${WEB_PORT:-3030}:${WEB_PORT:-3030}
+      # issue 0034：預設只有這台電腦連得到。要讓其他裝置連入，在 .env 設 WEB_PUBLISH_ADDR 與 WEB_AUTH_TOKEN。
+      - ${WEB_PUBLISH_ADDR:-127.0.0.1}:${WEB_PORT:-3030}:${WEB_PORT:-3030}
     healthcheck:
       test: [ 'CMD', 'node', '-e', "fetch('http://127.0.0.1:3030/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" ]
       interval: 30s

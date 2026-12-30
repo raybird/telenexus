@@ -73,6 +73,8 @@ type PersistUserMessageOptions = {
   memory: MemoryManager;
   context: MessagePipelineContext;
   shouldSummarize: (content: string) => boolean;
+  /** 只停止這一則訊息（issue 0034）。 */
+  stopSignal?: AbortSignal;
 };
 
 type PersistModelResponseOptions = {
@@ -147,9 +149,19 @@ export async function persistUserMessage(options: PersistUserMessageOptions): Pr
       userId: context.userId,
       length: context.msg.content.length
     });
-    userSummary = await executionQueue.enqueue(context.userId, 'chat-summary', 'normal', () =>
-      context.activeAgent.summarize(context.msg.content)
+    const { stopSignal } = options;
+    userSummary = await executionQueue.enqueue(context.userId, 'chat-summary', 'normal', async () =>
+      // 使用者已經停止這一則：訊息照常存，只是不再產生摘要
+      stopSignal?.aborted
+        ? undefined
+        : context.activeAgent.summarize(
+            context.msg.content,
+            ...(stopSignal ? [{ signal: stopSignal }] : [])
+          )
     );
+    if (stopSignal?.aborted) {
+      userSummary = undefined;
+    }
   }
 
   options.memory.addMessage(

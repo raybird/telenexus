@@ -12,12 +12,15 @@ import type { ChatSessionStore } from '../services/chat-session-store.js';
 import type { MemoryManager } from '../core/memory.js';
 import type { Scheduler } from '../core/scheduler.js';
 import type { Connector, UnifiedMessage } from '../types/index.js';
-import { safeCompare } from '../utils/crypto.js';
 import { resolveContextDir } from '../utils/paths.js';
 import { getRecentIssues } from '../utils/errors.js';
 import { readAppVersion } from '../utils/app-version.js';
 import { collectMemoryHealthReport } from '../services/memory-health.js';
 import type { BuildPromptFn } from '../core/prompt-build.js';
+import type { TurnControl, TurnProblem } from '../core/turn-control.js';
+import { handleModelRequest, type ListModels } from './model-routes.js';
+import { checkApiRequest } from './request-guard.js';
+import { checkCron, parseScheduleInput } from './schedule-input.js';
 
 type WebServerOptions = {
   enabled: boolean;
@@ -25,6 +28,10 @@ type WebServerOptions = {
   port: number;
   authToken?: string;
   trustPrivateNetwork: boolean;
+  /** localhost 與 IP 位址之外允許的主機名稱（WEB_ALLOWED_HOSTS）。 */
+  allowedHosts?: readonly string[];
+  /** 對其他裝置開放卻沒有設定 token（issue 0034）：畫面要顯示警告。 */
+  exposedWithoutToken?: boolean;
   alertErrorThreshold: number;
   alertRunnerSuccessWarnThreshold: number;
   defaultUserId: string;
@@ -43,6 +50,8 @@ type WebServerOptions = {
   chatSessionStore?: ChatSessionStore;
   recordRuntimeIssue: (scope: string, error: unknown) => void;
   writeContextSnapshots: () => void;
+  /** 測試注入：預設執行 `opencode models`。 */
+  listModels?: ListModels;
 };
 
 type WebServerHandle = {
@@ -107,6 +116,25 @@ function sendJson(res: http.ServerResponse, statusCode: number, payload: unknown
   res.end(body);
 }
 
+// 頁面只用自己的檔案；不讓其他網站嵌入，避免使用者被引導按下看不見的按鈕（issue 0034）。
+const PAGE_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  // Markdown 與既有 view 會帶 style 屬性
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'"
+].join('; ');
+
+const PAGE_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer'
+};
+
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
 function readBody(req: http.IncomingMessage): Promise<string> {
@@ -134,51 +162,6 @@ function parseLimit(raw: string | null, fallback: number, max: number): number {
   return Math.min(max, parsed);
 }
 
-function normalizeClientIp(rawIp?: string | null): string {
-  const ip = (rawIp || '').trim();
-  if (!ip) return '';
-  if (ip.startsWith('::ffff:')) {
-    return ip.slice('::ffff:'.length);
-  }
-  return ip;
-}
-
-function isPrivateIpv4(ip: string): boolean {
-  if (!ip) return false;
-  if (ip === '127.0.0.1') return true;
-  if (ip.startsWith('10.')) return true;
-  if (ip.startsWith('192.168.')) return true;
-  if (ip.startsWith('172.')) {
-    const second = Number.parseInt(ip.split('.')[1] || '', 10);
-    return Number.isFinite(second) && second >= 16 && second <= 31;
-  }
-  return false;
-}
-
-function isPrivateOrLocalIp(ip: string): boolean {
-  if (!ip) return false;
-  if (ip === '::1' || ip === 'localhost') return true;
-  if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
-  return isPrivateIpv4(ip);
-}
-
-function getClientIp(req: http.IncomingMessage): string {
-  const forwardedFor = req.headers['x-forwarded-for'];
-  const forwarded = Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor;
-  if (forwarded) {
-    const first = forwarded.split(',')[0] || '';
-    return normalizeClientIp(first);
-  }
-  return normalizeClientIp(req.socket.remoteAddress);
-}
-
-function getHostName(req: http.IncomingMessage): string {
-  const host = (req.headers.host || '').trim().toLowerCase();
-  if (!host) return '';
-  const hostOnly = host.includes(':') ? host.split(':')[0] || '' : host;
-  return hostOnly;
-}
-
 function parseOffset(raw: string | null, fallback: number = 0): number {
   if (!raw) return fallback;
   const parsed = Number.parseInt(raw, 10);
@@ -189,6 +172,24 @@ function parseOffset(raw: string | null, fallback: number = 0): number {
 async function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
   const body = await readBody(req);
   return JSON.parse(body || '{}') as T;
+}
+
+/** 內容不是 JSON 時回 undefined，由各路由的欄位檢查回 400。 */
+async function readJsonBodySafe(req: http.IncomingMessage): Promise<unknown> {
+  try {
+    return await readJsonBody<unknown>(req);
+  } catch {
+    return undefined;
+  }
+}
+
+/** 資料庫裡可能有早期寫入的不合法 cron；一筆壞掉不能讓整份清單讀不到。 */
+function nextRunOf(cron: string, previewCron: (cron: string) => { runs: number[] }): number | null {
+  try {
+    return previewCron(cron).runs[0] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function escapeCsv(value: string): string {
@@ -206,30 +207,6 @@ function writeSseEvent(
 ): void {
   res.write(`event: ${event}\n`);
   res.write(`data: ${JSON.stringify(payload)}\n\n`);
-}
-
-function isAuthorized(
-  req: http.IncomingMessage,
-  authToken?: string,
-  tokenFromQuery?: string | null,
-  trustPrivateNetwork: boolean = false
-): boolean {
-  const clientIp = getClientIp(req);
-  if (trustPrivateNetwork) {
-    const hostName = getHostName(req);
-    const trustedByIp = isPrivateOrLocalIp(clientIp);
-    const trustedByHost = hostName === 'localhost' || isPrivateOrLocalIp(hostName);
-    if (trustedByIp || trustedByHost) {
-      return true;
-    }
-  }
-
-  if (!authToken) return true;
-  const header = req.headers.authorization || '';
-  if (header.startsWith('Bearer ') && safeCompare(header.slice(7), authToken)) {
-    return true;
-  }
-  return typeof tokenFromQuery === 'string' && safeCompare(tokenFromQuery, authToken);
 }
 
 function readContextFile(fileName: string): string {
@@ -269,7 +246,8 @@ function getStaticContentType(filePath: string): string {
 function buildAppConfigScript(options: WebServerOptions): string {
   return JSON.stringify({
     alertErrorThreshold: options.alertErrorThreshold,
-    alertRunnerSuccessWarnThreshold: options.alertRunnerSuccessWarnThreshold
+    alertRunnerSuccessWarnThreshold: options.alertRunnerSuccessWarnThreshold,
+    exposedWithoutToken: options.exposedWithoutToken === true
   });
 }
 
@@ -1780,14 +1758,41 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
   });
 
   const activeSseStreams = new Set<http.ServerResponse>();
+  /** 進行中的聊天回合，供 `/api/chat/stop` 只停止指定的那一則。 */
+  const activeTurns = new Map<string, AbortController>();
+  const previewCron = (cron: string) => options.scheduler.previewCron(cron);
 
-  const server = http.createServer(async (req, res) => {
+  const server = http.createServer((req, res) => {
+    // 沒接住的例外會變成 unhandled rejection：請求卡住，整個服務也可能跟著結束
+    handleRequest(req, res).catch((error: unknown) => {
+      options.recordRuntimeIssue('web:request', error);
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      sendJson(res, 500, { ok: false, error: message });
+    });
+  });
+
+  const handleRequest = async (
+    req: http.IncomingMessage,
+    res: http.ServerResponse
+  ): Promise<void> => {
     if (!req.url) {
       sendJson(res, 400, { ok: false, error: 'Missing URL' });
       return;
     }
 
-    const url = new URL(req.url, `http://${req.headers.host || `${options.host}:${options.port}`}`);
+    // 路由只看路徑，不拿 Host 組網址：格式錯誤的 Host 或路徑會讓 new URL 丟例外。
+    let url: URL;
+    try {
+      url = new URL(req.url, 'http://web-console.invalid');
+    } catch {
+      sendJson(res, 400, { ok: false, error: 'Invalid URL' });
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
 
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       const indexPath = path.resolve(publicDir, 'index.html');
@@ -1795,7 +1800,8 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
         const template = fs.readFileSync(indexPath, 'utf8');
         const html = template.replace('__APP_CONFIG_JSON__', buildAppConfigScript(options));
         res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
+          ...PAGE_HEADERS,
+          'Content-Security-Policy': PAGE_CSP,
           'Content-Length': Buffer.byteLength(html),
           'Cache-Control': 'no-store'
         });
@@ -1804,7 +1810,8 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
       } catch {
         const fallback = getWebAppHtml(options);
         res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
+          ...PAGE_HEADERS,
+          'Content-Security-Policy': "frame-ancestors 'none'",
           'Content-Length': Buffer.byteLength(fallback),
           'Cache-Control': 'no-store'
         });
@@ -1814,9 +1821,15 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
     }
 
     if (req.method === 'GET' && url.pathname.startsWith('/app/')) {
-      const decodedPath = decodeURIComponent(url.pathname);
+      let decodedPath: string;
+      try {
+        decodedPath = decodeURIComponent(url.pathname);
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'Invalid URL' });
+        return;
+      }
       const requestedPath = path.resolve(publicDir, `.${decodedPath}`);
-      if (!requestedPath.startsWith(publicDir)) {
+      if (!requestedPath.startsWith(publicDir + path.sep)) {
         sendJson(res, 403, { ok: false, error: 'Forbidden' });
         return;
       }
@@ -1827,12 +1840,22 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
       return;
     }
 
-    // debug/version 需要嚴格授權（不信任內網）
-    if (req.method === 'GET' && url.pathname === '/api/debug/version') {
-      if (!isAuthorized(req, options.authToken, url.searchParams.get('token'), false)) {
-        sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+    if (url.pathname.startsWith('/api/')) {
+      const access = checkApiRequest(req, url.searchParams.get('token'), {
+        ...(options.authToken ? { authToken: options.authToken } : {}),
+        // debug/version 需要嚴格授權（不信任內網）
+        trustPrivateNetwork: options.trustPrivateNetwork && url.pathname !== '/api/debug/version',
+        ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {})
+      });
+      if (!access.ok) {
+        // 不讀完內文就拒絕，所以關閉連線，不留給下一個請求重用
+        res.setHeader('Connection', 'close');
+        sendJson(res, access.status, { ok: false, error: access.error });
         return;
       }
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/debug/version') {
       sendJson(res, 200, {
         ok: true,
         version: appVersion,
@@ -1844,20 +1867,6 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
         buildTime: process.env.APP_BUILD_TIME || 'unknown'
       });
       return;
-    }
-
-    if (url.pathname.startsWith('/api/')) {
-      if (
-        !isAuthorized(
-          req,
-          options.authToken,
-          url.searchParams.get('token'),
-          options.trustPrivateNetwork
-        )
-      ) {
-        sendJson(res, 401, { ok: false, error: 'Unauthorized' });
-        return;
-      }
     }
 
     if (req.method === 'GET' && url.pathname === '/api/health') {
@@ -1908,6 +1917,8 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
 
     if (req.method === 'POST' && url.pathname === '/api/chat/stream') {
       let keepalive: NodeJS.Timeout | null = null;
+      const requestId = randomUUID();
+      const stopController = new AbortController();
       activeSseStreams.add(res);
       try {
         const parsed = await readJsonBody<{ message?: string }>(req);
@@ -1924,14 +1935,20 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
           Connection: 'keep-alive'
         });
 
-        writeSseEvent(res, 'start', { ok: true, timestamp: Date.now() });
-        writeSseEvent(res, 'status', { text: 'Thinking...' });
+        activeTurns.set(requestId, stopController);
+        writeSseEvent(res, 'start', { ok: true, requestId, timestamp: Date.now() });
+        writeSseEvent(res, 'status', { text: '思考中…' });
         keepalive = setInterval(() => {
-          writeSseEvent(res, 'status', { text: 'Processing...' });
+          writeSseEvent(res, 'status', { text: '處理中…' });
         }, 3500);
 
         const connector = new CaptureConnector();
         let streamedReply = '';
+        let problem: TurnProblem | undefined;
+        const turnControl: TurnControl = {
+          stopSignal: stopController.signal,
+          onTurnProblem: (value) => (problem = value)
+        };
         const streamResponse = (event: AgentEvent): void => {
           if (event.type === 'status') {
             writeSseEvent(res, 'status', { text: event.text });
@@ -1962,17 +1979,24 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
             platform: 'console'
           },
           timestamp: Date.now(),
-          raw: { connector, streamResponse }
+          raw: { connector, streamResponse, ...turnControl }
         };
 
         await handleWebMessage(unifiedMessage);
-        const reply = streamedReply || connector.getFinalMessage();
-
-        writeSseEvent(res, 'done', {
-          ok: true,
-          reply,
-          outputs: connector.getAllMessages()
-        });
+        // problem 由 callback 指派，TypeScript 的流程分析看不到
+        const outcome = problem as TurnProblem | undefined;
+        if (outcome?.kind === 'stopped') {
+          writeSseEvent(res, 'stopped', { ok: true });
+        } else if (outcome?.kind === 'failed') {
+          writeSseEvent(res, 'error', { ok: false, error: outcome.message });
+        } else {
+          writeSseEvent(res, 'done', {
+            ok: true,
+            reply: streamedReply || connector.getFinalMessage(),
+            outputs: connector.getAllMessages(),
+            ...(outcome?.kind === 'degraded' ? { failed: true } : {})
+          });
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         try {
@@ -1981,6 +2005,7 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
           // ignore stream write failures
         }
       } finally {
+        activeTurns.delete(requestId);
         activeSseStreams.delete(res);
         if (keepalive) {
           clearInterval(keepalive);
@@ -1992,6 +2017,36 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
         }
       }
       return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/chat/stop') {
+      const body = await readJsonBodySafe(req);
+      const id = body && typeof body === 'object' && 'requestId' in body ? body.requestId : '';
+      const turn = typeof id === 'string' ? activeTurns.get(id) : undefined;
+      if (!turn) {
+        sendJson(res, 404, { ok: false, error: '這一則已經結束，沒有需要停止的工作。' });
+        return;
+      }
+      turn.abort();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (
+      url.pathname === '/api/model' ||
+      url.pathname === '/api/models' ||
+      url.pathname.startsWith('/api/model/')
+    ) {
+      const result = await handleModelRequest(
+        req.method ?? '',
+        url.pathname,
+        () => readJsonBodySafe(req),
+        options.listModels
+      );
+      if (result) {
+        sendJson(res, result.status, result.body);
+        return;
+      }
     }
 
     if (req.method === 'GET' && url.pathname === '/api/memory/stats') {
@@ -2164,24 +2219,33 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
     }
 
     if (req.method === 'GET' && url.pathname === '/api/schedules') {
-      const items = options.memory.getUserSchedules(options.defaultUserId);
-      sendJson(res, 200, { ok: true, items });
+      const items = options.memory.getUserSchedules(options.defaultUserId).map((item) => ({
+        ...item,
+        nextRun: item.is_active ? nextRunOf(item.cron, previewCron) : null
+      }));
+      sendJson(res, 200, { ok: true, items, timezone: previewCron('0 0 * * *').timezone });
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/schedules/preview') {
+      const body = await readJsonBodySafe(req);
+      const { input } = parseScheduleInput(body, previewCron);
+      const error = checkCron(input.cron, previewCron);
+      if (error) {
+        sendJson(res, 400, { ok: false, error, fields: { cron: error } });
+        return;
+      }
+      sendJson(res, 200, { ok: true, ...previewCron(input.cron) });
       return;
     }
 
     if (req.method === 'POST' && url.pathname === '/api/schedules') {
       try {
-        const parsed = await readJsonBody<{
-          name?: string;
-          cron?: string;
-          prompt?: string;
-        }>(req);
-        const name = parsed.name?.trim() || '';
-        const cron = parsed.cron?.trim() || '';
-        const prompt = parsed.prompt?.trim() || '';
+        const { input, errors } = parseScheduleInput(await readJsonBodySafe(req), previewCron);
+        const { name, cron, prompt } = input;
 
-        if (!name || !cron || !prompt) {
-          sendJson(res, 400, { ok: false, error: 'name, cron, prompt are required' });
+        if (Object.keys(errors).length > 0) {
+          sendJson(res, 400, { ok: false, error: Object.values(errors).join(' '), fields: errors });
           return;
         }
 
@@ -2215,16 +2279,10 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
           return;
         }
 
-        const parsed = await readJsonBody<{
-          name?: string;
-          cron?: string;
-          prompt?: string;
-        }>(req);
-        const name = parsed.name?.trim() || '';
-        const cron = parsed.cron?.trim() || '';
-        const prompt = parsed.prompt?.trim() || '';
-        if (!name || !cron || !prompt) {
-          sendJson(res, 400, { ok: false, error: 'name, cron, prompt are required' });
+        const { input, errors } = parseScheduleInput(await readJsonBodySafe(req), previewCron);
+        const { name, cron, prompt } = input;
+        if (Object.keys(errors).length > 0) {
+          sendJson(res, 400, { ok: false, error: Object.values(errors).join(' '), fields: errors });
           return;
         }
 
@@ -2373,7 +2431,7 @@ export function startWebServer(options: WebServerOptions): WebServerHandle {
     }
 
     sendJson(res, 404, { ok: false, error: 'Not found' });
-  });
+  };
 
   server.listen(options.port, options.host, () => {
     console.log(`[Web] Local server listening at http://${options.host}:${options.port}`);

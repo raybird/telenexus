@@ -41,6 +41,12 @@ import { recordMemoryIntentTrace } from '../services/memory-intent-telemetry.js'
 import { emitEvent } from '../services/event-bus.js';
 import { buildReuseOutcome, reportRecallOutcome } from './memoria-recall.js';
 import type { ChatSessionStore } from '../services/chat-session-store.js';
+import {
+  throwIfStopped,
+  TurnStoppedError,
+  waitUnlessStopped,
+  type TurnControl
+} from './turn-control.js';
 
 type MessagePipelineOptions = {
   connector: Connector;
@@ -94,6 +100,7 @@ export function createMessagePipeline(options: MessagePipelineOptions) {
     const streamResponse =
       (msg.raw as { streamResponse?: (event: AgentEvent) => Promise<void> | void } | undefined)
         ?.streamResponse || null;
+    const { stopSignal, onTurnProblem } = (msg.raw ?? {}) as TurnControl;
     const attachmentCount = msg.attachments?.length || 0;
     log.info('message.received', {
       platform: msg.sender.platform,
@@ -208,8 +215,10 @@ export function createMessagePipeline(options: MessagePipelineOptions) {
       await persistUserMessage({
         memory: options.memory,
         context,
-        shouldSummarize: options.shouldSummarize
+        shouldSummarize: options.shouldSummarize,
+        ...(stopSignal ? { stopSignal } : {})
       });
+      throwIfStopped(stopSignal);
 
       const sessionStore = options.chatSessionStore;
       // prompt 在排隊前組好,所以這裡先依目前的綁定決定要不要放「近期對話」;
@@ -219,14 +228,17 @@ export function createMessagePipeline(options: MessagePipelineOptions) {
         !context.forceNewSession && Boolean(sessionStore?.get(context.userId));
       const opensNewSession = Boolean(sessionStore) && !continuingSession;
       const { promptForAgent, telemetry, memoriaRecall, rebuildForNewSession } =
-        await preparePromptForAgent({
-          context,
-          fullPromptEvery,
-          fullPromptCounterByUser,
-          buildPrompt: options.buildPrompt,
-          continuingSession,
-          opensNewSession
-        });
+        await waitUnlessStopped(
+          preparePromptForAgent({
+            context,
+            fullPromptEvery,
+            fullPromptCounterByUser,
+            buildPrompt: options.buildPrompt,
+            continuingSession,
+            opensNewSession
+          }),
+          stopSignal
+        );
       promptLength = promptForAgent.length;
       promptTelemetry = telemetry;
 
@@ -244,11 +256,16 @@ export function createMessagePipeline(options: MessagePipelineOptions) {
         });
       }
 
-      const turnResult = await executionQueue.enqueue(
+      let turnStarted = false;
+      const turn = executionQueue.enqueue(
         userId,
         'chat',
         'high',
-        async ({ signal }) => {
+        async ({ signal: queueSignal }) => {
+          // 排隊時就被停止的訊息，輪到時不執行
+          throwIfStopped(stopSignal);
+          turnStarted = true;
+          const signal = stopSignal ? AbortSignal.any([queueSignal, stopSignal]) : queueSignal;
           const toVisibleEvent = createVisibleEventFilter();
           const eventHandler = async (rawEvent: AgentEvent): Promise<void> => {
             const event = toVisibleEvent(rawEvent);
@@ -312,9 +329,14 @@ export function createMessagePipeline(options: MessagePipelineOptions) {
           if (result.sessionId) {
             sessionStore?.set(context.userId, result.sessionId);
           }
+          throwIfStopped(stopSignal);
           return result;
         }
       );
+      const turnResult = await waitUnlessStopped(turn, stopSignal, () => !turnStarted);
+      if (turnResult.failure) {
+        onTurnProblem?.({ kind: 'degraded' });
+      }
 
       const { response, directives } = normalizeAgentResponse(turnResult.text);
       const { cleanedResponse: parsedResponse, intent: memoryIntent } = parseMemoryIntent(response);
@@ -426,7 +448,12 @@ export function createMessagePipeline(options: MessagePipelineOptions) {
       emitEvent('request_done', { requestId, userId: msg.sender.id, durationMs: Date.now() - now });
       options.writeContextSnapshots();
     } catch (error) {
-      log.error('message.failed', { userId: msg.sender.id, error });
+      const stopped = error instanceof TurnStoppedError;
+      if (stopped) {
+        log.info('message.stopped', { userId: msg.sender.id, requestId });
+      } else {
+        log.error('message.failed', { userId: msg.sender.id, error });
+      }
       recordPromptSessionTrace({
         requestId,
         timestamp: now,
@@ -447,10 +474,19 @@ export function createMessagePipeline(options: MessagePipelineOptions) {
       emitEvent('request_error', {
         requestId,
         userId: msg.sender.id,
-        durationMs: Date.now() - now
+        durationMs: Date.now() - now,
+        ...(stopped ? { stopped: true } : {})
       });
-      options.recordRuntimeIssue('message-processing', error);
+      // 使用者自己停止不是故障，不進錯誤統計與告警
+      if (!stopped) {
+        options.recordRuntimeIssue('message-processing', error);
+      }
       options.writeContextSnapshots();
+      onTurnProblem?.(
+        stopped
+          ? { kind: 'stopped' }
+          : { kind: 'failed', message: error instanceof Error ? error.message : String(error) }
+      );
       const errorMsg = 'Sorry, I encountered an error while exercising my powers.';
 
       if (telegramStreamRenderer) {
