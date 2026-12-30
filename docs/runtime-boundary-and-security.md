@@ -4,7 +4,7 @@
 
 2026-02-07
 
-最後驗證日期：2026-11-12（Moli 網頁讀取一節，issue 0024）；其餘各節見各自的日期。
+最後驗證日期：2026-12-30（主記憶服務的監聽位址，Memoria 3.2.0）；2026-11-12（Moli 網頁讀取一節，issue 0024）；其餘各節見各自的日期。
 
 ## 1) 設計目標
 
@@ -95,6 +95,7 @@ UI API 唯讀，啟動要求資料根目錄已初始化；容器根檔案系統�
 
 - TeleNexus 本身的 SQLite memory 是主對話流程的一級依賴。
 - Memoria 自 v2.19 起改為**獨立 HTTP 服務**：以 npm `@raybird.chen/memoria` 在 image build 期安裝,資料落在 `memoria_data` named volume,telenexus 為純 client。
+- Memoria 的 HTTP API 沒有認證。3.0.0 起 `serve` 預設只聽 `127.0.0.1`，memoria 映像以 `MEMORIA_HOST=0.0.0.0` 讓 telenexus 從另一個容器連得到，所以 compose 不替 `memoria` 發佈 port，只有同一個 compose 網路內的容器能讀寫。自行加上 `ports:` 等於把整份記憶開放給連得到的人。
 - recall 與 sync **都走 HTTP**(`MEMORIA_ENDPOINT`):recall = `POST /v1/recall`、sync = `POST /v1/remember`。telenexus 容器內**不再有 Memoria 原始碼或 CLI**,也不再共享資料目錄,從根本消除過去 recall/sync 兩條路徑的資料 split-brain。
 - 語意搜尋為 opt-in：Memoria 映像預載官方本地多語模型，啟用後只在 Memoria 容器內讀取記憶並建立向量，內容不送往雲端 embedding 服務。索引與工作狀態寫入 `/data/.memory/`，暫存 payload 寫入 `/tmp` 並清理；根目錄保持唯讀。背景工作每輪成功後才更新專用游標，與 HTTP 保存分離。
 - sync 是背景補強,不可阻塞主聊天;hook-queue 保留為**離線重試緩衝**,memoria 服務短暫不可達時 payload 留存待重灌,不丟記憶。

@@ -8,7 +8,7 @@ FROM node:22-slim
 # (v2.22.0 映像實測是 1.20.0,不是當時的 latest),升級一律改這行。
 # 2.0.0 起改用 Node 內建的 node:sqlite (engines node >=22.16;22.13～22.15 的 node:sqlite 沒有 FTS5),
 # 沒有原生模組,免裝編譯器。base 換 tag 時要維持在 22.16 以上。
-RUN npm install -g @raybird.chen/memoria@2.0.0
+RUN npm install -g @raybird.chen/memoria@3.2.0
 
 # 模型與依賴在建置時準備，正式容器的唯讀 rootfs 不需要下載或安裝。
 # transformers 是官方 helper 的 devDependency，不能使用 --omit=dev。
@@ -20,8 +20,12 @@ COPY memoria-entrypoint.mjs /usr/local/bin/memoria-entrypoint.mjs
 COPY memoria-vector-ingest.mjs /usr/local/bin/memoria-vector-ingest.mjs
 COPY memoria-vector-recall.mjs /usr/local/bin/memoria-vector-recall.mjs
 
+# MEMORIA_HOST:3.0.0 起 serve 預設只聽 127.0.0.1,telenexus 會從另一個容器連不上,而容器內的
+# healthcheck 仍是 healthy。設在映像裡,沿用舊 compose 檔的部署也有效。API 沒有認證,所以 compose
+# 不發佈 port;serve --ui 不看這個變數,固定只聽 127.0.0.1。
 ENV HOME=/home/node \
     MEMORIA_HOME=/data \
+    MEMORIA_HOST=0.0.0.0 \
     MEMORIA_PORT=3917 \
     TZ=Asia/Taipei
 
