@@ -22,6 +22,9 @@ from telenexus_desktop.shell import run  # noqa: E402
 
 OLD, NEW = sys.argv[1:3]
 PORT = 3990
+TOKEN = "1:" + "lab-fake-token" * 3
+worker.READY_TIMEOUT = 60.0
+upgrade.HEALTH_TIMEOUT = 90.0
 SEEDS = {"memoria_data": "/data", "opencode_auth": "/home/node/.local/share/opencode", "opencode_config": "/home/node/.config/opencode"}
 
 
@@ -39,8 +42,10 @@ def others(project):
 def seed(deployment, text):
     (deployment.path / "data" / "lab-seed.txt").write_text(text)
     for key, name in volumes(deployment).items():
+        # 容器啟動時會把 opencode 的檔案改成 PUID 擁有；memoria 不會，用特別的擁有者確認有保留
+        owner = 1234 if key == "memoria_data" else os.getuid()
         run(["docker", "run", "--rm", "--network", "none", "--user", "0:0", "-v", f"{name}:/to", "--entrypoint", "sh",
-             f"ghcr.io/raybird/telenexus:{OLD}", "-c", f"echo '{key} {text}' > /to/lab-seed.txt && chmod 600 /to/lab-seed.txt && chown 1234:1234 /to/lab-seed.txt"])  # fmt: skip
+             f"ghcr.io/raybird/telenexus:{OLD}", "-c", f"echo '{key} {text}' > /to/lab-seed.txt && chmod 600 /to/lab-seed.txt && chown {owner}:{owner} /to/lab-seed.txt"])  # fmt: skip
 
 
 def volumes(deployment):
@@ -77,10 +82,11 @@ def main(base: Path) -> None:
         (path / "ai-config.yaml").write_text("provider: opencode\nmodel: mock/none\n")
         (path / ".env").write_text(
             f"PUID={os.getuid()}\nPGID={os.getgid()}\nMODEL_HEALTH_CHECK_ENABLED=false\nWEB_AUTH_TOKEN=lab-web-secret\n"
-            "TELEGRAM_TOKEN=\nALLOWED_USER_ID=\nMEMORIA_VECTOR_ENABLED=0\n"
+            f"TELEGRAM_TOKEN={TOKEN}\nALLOWED_USER_ID=1\nMEMORIA_VECTOR_ENABLED=0\n"
         )
         (path / "docker-compose.override.yml").write_text(
             f"services:\n  telenexus:\n    ports: !override ['127.0.0.1:{PORT}:3030']\n"
+            "    extra_hosts: ['api.telegram.org:127.0.0.1']\n"  # 假 token 也不要送到 Telegram
         )
         assert deployment.project == project
         assert worker.execute(path, "start"), read_progress(path)
@@ -95,7 +101,7 @@ def main(base: Path) -> None:
         upgrade.Upgrade._tool = real
         assert {v[0] for v in versions(deployment).values()} == {OLD}
         assert all(v[1:] == ("running", "healthy") for v in versions(deployment).values()), versions(deployment)
-        assert seeds(deployment) == expected
+        assert seeds(deployment) == expected, (seeds(deployment), expected)
         say(f"備份失敗後已恢復：{read_progress(path)['message']}")
 
         # 2. 正常升級
@@ -108,7 +114,8 @@ def main(base: Path) -> None:
         backup = Path(data["backup"])
         for file in backup.iterdir():
             assert file.stat().st_mode & 0o777 == 0o600 and file.stat().st_uid == os.getuid(), file
-            assert file.suffix == ".gz" or "lab-web-secret" not in file.read_text(), file
+            text = "" if file.suffix == ".gz" else file.read_text()
+            assert "lab-web-secret" not in text and TOKEN not in text, file
         sizes = {file.name: file.stat().st_size for file in sorted(backup.iterdir())}
         say(f"升級成功，{time.monotonic() - started:.0f} 秒：{sizes}")
 
