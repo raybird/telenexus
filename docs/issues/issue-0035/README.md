@@ -10,6 +10,8 @@ GitHub：https://github.com/raybird/telenexus/issues/35
 
 ## 現況
 
+**現行 review**: [review-dfde8a0.md](./review-dfde8a0.md)
+
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
 | GitHub issue #35 | `gh issue view 35 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-30 |
@@ -140,6 +142,7 @@ Feature: 在 Linux 桌面啟停、升級並開啟 TeleNexus
 | 2026-12-30 | 建立，驗收條件待核准 |
 | 2026-12-30 | 核准 SCN-001～009 |
 | 2026-12-30 | 實作步驟 1～5 與文件，待獨立審查 |
+| 2026-12-30 | 第一次審查退回（M1～M3），連同 S1～S8 修正，待覆審 |
 
 ---
 **建立日期**: 2026-12-30  
