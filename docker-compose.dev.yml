@@ -32,7 +32,7 @@ services:
     command: ['npm', 'run', 'dev']
     healthcheck:
       # docker-compose.yml 的 healthcheck 寫死 3030;開發時 WEB_PORT 會錯開,這裡跟著變數走。
-      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:${WEB_PORT:-3030}/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:${WEB_PORT:-3030}/api/health').then(r=>process.exit(r.ok||r.status===401?0:1)).catch(()=>process.exit(1))"]
 
   agent-runner:
     <<: *dev-service

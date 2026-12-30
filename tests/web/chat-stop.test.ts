@@ -137,6 +137,61 @@ test('SCN-005：排隊中的訊息可以停止，不影響正在執行的排程'
   });
 });
 
+for (const summaryStarted of [false, true]) {
+  const when = summaryStarted ? '摘要進行中' : '摘要還在排隊';
+  test(`SCN-005：會先產生摘要的訊息，${when}時也能立刻停止，訊息仍存入記憶`, async () => {
+    const agent = new SlowAgent();
+    let summaries = 0;
+    agent.summarize = async (_text?: string, options?: AIAgentOptions) => {
+      summaries += 1;
+      for (let i = 0; i < 300 && !options?.signal?.aborted; i += 1) await sleep(10);
+      return 'summary';
+    };
+    await withWebServer(
+      { userAgent: agent, shouldSummarize: () => true },
+      async ({ base, memory }) => {
+        let finishSchedule: () => void = () => {};
+        const schedule = summaryStarted
+          ? Promise.resolve('')
+          : executionQueue.enqueue(
+              'web-user',
+              'scheduler-task',
+              'low',
+              () => new Promise<string>((resolve) => (finishSchedule = () => resolve('')))
+            );
+        // 沒有修好時不要讓測試卡住，改由下面的時間判定失敗
+        const giveUp = setTimeout(() => finishSchedule(), 3000);
+
+        let stoppedAt = 0;
+        let last: Sse | undefined;
+        for await (const item of readSse(
+          await post(`${base}/api/chat/stream`, { message: '長文' })
+        )) {
+          last = item;
+          if (item.event === 'start') {
+            await sleep(80);
+            stoppedAt = Date.now();
+            await post(`${base}/api/chat/stop`, { requestId: item.data.requestId });
+          }
+        }
+        assert.equal(last?.event, 'stopped');
+        assert.ok(Date.now() - stoppedAt < 1000, '不必等前面的工作或摘要跑完');
+        assert.equal(summaries, summaryStarted ? 1 : 0);
+        assert.deepEqual(
+          memory.getRecentMessages('web-user', 10).map((item) => item.content),
+          ['長文']
+        );
+        clearTimeout(giveUp);
+        finishSchedule();
+        await schedule;
+        await sleep(30);
+        assert.equal(summaries, summaryStarted ? 1 : 0, '輪到時不再產生摘要');
+        assert.deepEqual(agent.prompts, []);
+      }
+    );
+  });
+}
+
 test('SCN-005：失敗時回報原因；降級的回覆標示為失敗', async () => {
   const agent = new SlowAgent();
   await withWebServer({ userAgent: agent }, async ({ base }) => {

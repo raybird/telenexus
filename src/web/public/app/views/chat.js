@@ -1,5 +1,6 @@
 import { byId, el } from '../utils/dom.js';
 import { toErrorMessage } from '../utils/format.js';
+import { createHistoryPager } from '../utils/history-pager.js';
 import { createMessage, oldestFirst, setMessageBody } from '../utils/messages.js';
 
 const NEAR_EDGE_PX = 80;
@@ -60,9 +61,8 @@ export function mountChatView(container, { services }) {
   const jumpDate = byId(container, '#jumpDate');
 
   let loaded = false;
-  let loading = false;
-  let hasMore = true;
-  let oldest = 0;
+  /** 每次跳到日期加一；較早的跳轉發現自己過期就停下來。 */
+  let jumpRun = 0;
   /** 進行中的回合：`{ requestId, stopRequested }`。 */
   let turn = null;
 
@@ -98,36 +98,26 @@ export function mountChatView(container, { services }) {
     return message;
   }
 
-  /** 載入更早的一頁，畫面停在原本看的位置。 */
-  async function loadOlder(limit = PAGE_SIZE) {
-    if (loading || !hasMore) return;
-    loading = true;
-    try {
-      const data = await services.memory.getHistoryBefore(oldest, limit);
-      const items = oldestFirst(data.items);
-      hasMore = data.hasMore === true && items.length > 0;
-      if (items.length === 0) return;
-      oldest = Number(data.nextBeforeTimestamp) || Number(items[0].timestamp);
-
-      const heightBefore = stream.scrollHeight;
-      const topBefore = stream.scrollTop;
-      const firstDivider = messages.querySelector('.divider');
-      if (firstDivider?.dataset.day === dayKey(items.at(-1).timestamp)) firstDivider.remove();
-      messages.prepend(...buildRows(items));
-      stream.scrollTop = topBefore + stream.scrollHeight - heightBefore;
-    } finally {
-      loading = false;
-    }
+  /** 把更早的一頁放在最上面，畫面停在原本看的位置。 */
+  function prependPage(page) {
+    const items = oldestFirst(page);
+    const heightBefore = stream.scrollHeight;
+    const topBefore = stream.scrollTop;
+    const firstDivider = messages.querySelector('.divider');
+    if (firstDivider?.dataset.day === dayKey(items.at(-1).timestamp)) firstDivider.remove();
+    messages.prepend(...buildRows(items));
+    stream.scrollTop = topBefore + stream.scrollHeight - heightBefore;
   }
 
+  const pager = createHistoryPager(services.memory.getHistoryBefore, prependPage);
+
   async function reload() {
-    if (turn || loading) return;
+    if (turn || pager.isLoading()) return;
     messages.replaceChildren();
-    hasMore = true;
-    oldest = 0;
+    pager.reset();
     setStatus('載入對話中…');
     try {
-      await loadOlder();
+      await pager.loadOlder(PAGE_SIZE);
       loaded = true;
       if (!messages.hasChildNodes()) {
         messages.append(
@@ -142,8 +132,11 @@ export function mountChatView(container, { services }) {
   }
 
   async function jumpTo(day) {
+    const current = ++jumpRun;
+    const cancelled = () => current !== jumpRun;
     setStatus('尋找日期中…');
-    while (hasMore && (!oldest || dayKey(oldest) >= day)) await loadOlder(JUMP_PAGE_SIZE);
+    await pager.loadUntil((oldest) => dayKey(oldest) < day, JUMP_PAGE_SIZE, cancelled);
+    if (cancelled()) return;
     const dividers = [...messages.querySelectorAll('.divider')];
     const target = dividers.find((node) => node.dataset.day >= day) ?? dividers.at(-1);
     if (!target) {
@@ -287,12 +280,15 @@ export function mountChatView(container, { services }) {
   stopBtn.addEventListener('click', () => void requestStop());
   byId(container, '#reloadChat').addEventListener('click', () => void reload());
   jumpDate.addEventListener('change', () => {
-    if (!jumpDate.value) return;
+    // 用鍵盤輸入年份途中會出現 0002 這種日期，不要為它載入全部歷史
+    if (jumpDate.value < '2000') return;
     jumpTo(jumpDate.value).catch((error) => setStatus(`讀不到對話：${toErrorMessage(error)}`));
   });
   stream.addEventListener('scroll', () => {
     if (stream.scrollTop > NEAR_EDGE_PX || !loaded) return;
-    loadOlder().catch((error) => setStatus(`讀不到更早的對話：${toErrorMessage(error)}`));
+    pager
+      .loadOlder(PAGE_SIZE)
+      .catch((error) => setStatus(`讀不到更早的對話：${toErrorMessage(error)}`));
   });
   container.addEventListener('view:show', () => {
     if (loaded) scrollToBottom();

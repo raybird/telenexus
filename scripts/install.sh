@@ -200,6 +200,12 @@ if $UPGRADE; then
   echo ""
   echo "  部署檔已更新，但容器還跑著舊版映像。"
   echo "  接著會拉取新映像並重建容器，期間服務會短暫中斷。"
+  # issue 0034：以前綁所有網路介面，升級後從其他裝置會連不到,要在這裡講
+  if [ -f .env ] && ! grep -qE '^[[:space:]]*WEB_PUBLISH_ADDR=' .env; then
+    echo ""
+    echo "  Web Console 只有這台電腦連得到。要從手機或其他電腦使用，"
+    echo "  在 .env 設定 WEB_PUBLISH_ADDR=0.0.0.0 與 WEB_AUTH_TOKEN。"
+  fi
   echo ""
   START_PROMPT="$(bold '繼續？') $(green '直接 Enter 即可') $(dim '(輸入 n 略過)')$(bold ' [Y/n]: ')"
   START_DEFAULT="y"
@@ -245,7 +251,7 @@ $(bold '════════════════════════
   常用指令:
     $(dim 'docker compose ps                                  # 服務狀態')
     $(dim 'docker compose logs -f telenexus                   # 追主服務日誌')
-    $(dim 'curl -sf http://localhost:3030/api/health          # 健康檢查')
+    $(dim 'curl -sf -o /dev/null http://localhost:3030/ && echo OK  # 健康檢查')
 
   升級到新版本:
     $(dim 'curl -fsSL https://raw.githubusercontent.com/raybird/telenexus/main/scripts/install.sh | bash -s -- --upgrade')

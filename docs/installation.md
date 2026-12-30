@@ -40,7 +40,7 @@ docker compose pull && docker compose up -d
 # 3. 首次登入 opencode (認證存在 named volume,重建不消失)
 docker compose exec telenexus opencode auth login
 # 4. 健康檢查
-curl -sf http://localhost:3030/api/health
+curl -sf -o /dev/null http://localhost:3030/ && echo OK
 ```
 
 ## Memoria 本機記憶 UI

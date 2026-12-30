@@ -96,6 +96,15 @@ setInterval(() => {}, 1000);
       }
       assert.equal(alive, false, 'HTTP 斷線後子程序仍存活，取消訊號未送到 OpenCode');
       assert.equal(runner.exitCode, null, '不能靠關閉 runner 通過收尾');
+
+      // issue 0034：呼叫端停止不算執行失敗，但 audit 仍留下紀錄
+      const context = path.join(root, 'workspace', 'context');
+      const audit = path.join(context, 'runner-audit.log');
+      for (let attempt = 0; attempt < 50 && !fs.existsSync(audit); attempt++) await delay(20);
+      assert.match(fs.readFileSync(audit, 'utf8'), /"reason":"caller-disconnected"/);
+      const statusFile = path.join(context, 'runner-status.md');
+      const status = fs.existsSync(statusFile) ? fs.readFileSync(statusFile, 'utf8') : '';
+      assert.doesNotMatch(status, /Failed: [1-9]/);
     } finally {
       req?.destroy();
       if (childPid) {

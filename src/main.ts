@@ -11,7 +11,11 @@ import { MemoriaSyncBridge } from './core/memoria-sync.js';
 import { createMessagePipeline } from './core/message-pipeline.js';
 import { Scheduler } from './core/scheduler.js';
 import { startWebServer } from './web/server.js';
-import { isLoopbackAddress, parseAllowedHosts } from './web/request-guard.js';
+import {
+  isLoopbackAddress,
+  parseAllowedHosts,
+  resolvePublishAddress
+} from './web/request-guard.js';
 import { PanelSessions } from './web/panel-auth.js';
 import { startPanelServer, type PanelServerHandle } from './web/panel-server.js';
 import { PanelController } from './services/panel-controller.js';
@@ -231,8 +235,7 @@ async function bootstrap() {
   const webPort = getWebPort();
   const webAuthToken = process.env.WEB_AUTH_TOKEN?.trim();
 
-  // 容器內的 WEB_BIND 一定是 0.0.0.0，主機上對誰開放由 Compose 的 WEB_PUBLISH_ADDR 決定（issue 0034）。
-  const webPublishAddr = process.env.WEB_PUBLISH_ADDR?.trim() || webHost;
+  const webPublishAddr = resolvePublishAddress(process.env, webHost);
   const webExposedWithoutToken = webEnabled && !webAuthToken && !isLoopbackAddress(webPublishAddr);
 
   if (webExposedWithoutToken) {

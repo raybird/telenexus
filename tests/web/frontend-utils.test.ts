@@ -9,6 +9,7 @@ const load = (file: string) =>
 const { buildCron, describeCron, parseCron } = await load('utils/cron.js');
 const { renderMarkdownToHtml } = await load('utils/markdown.js');
 const { formatRunTime } = await load('utils/format.js');
+const { createHistoryPager } = await load('utils/history-pager.js');
 
 test('SCN-006：每小時、每天、每週與自訂都產生對應的 cron', () => {
   assert.equal(buildCron({ mode: 'hourly', minute: '5' }), '5 * * * *');
@@ -71,3 +72,75 @@ test('Markdown 不會讓內容變成標籤或屬性；網址的 & 保持正確',
   assert.doesNotMatch(html, /href="javascript/);
   assert.match(html, /href="https:\/\/x\.example\/\?p=1&amp;q=2"/);
 });
+
+/** 時間由 `total` 往 1 遞減的歷史；每次讀取延遲 5 毫秒。 */
+function historyOf(total: number) {
+  const calls: number[] = [];
+  const seen: number[] = [];
+  const fetchPage = async (before: number, limit: number) => {
+    calls.push(before);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const newest = before ? before - 1 : total;
+    const items = Array.from({ length: Math.min(limit, newest) }, (_, i) => ({
+      timestamp: newest - i
+    }));
+    return { items, hasMore: newest > limit, nextBeforeTimestamp: items.at(-1)?.timestamp };
+  };
+  const onPage = (items: { timestamp: number }[]) =>
+    void seen.push(...items.map((i) => i.timestamp));
+  return { calls, seen, pager: createHistoryPager(fetchPage, onPage) };
+}
+
+test('SCN-010：載入中跳到日期會等同一個請求，不會卡死或重複載入', { timeout: 3000 }, async () => {
+  const { calls, seen, pager } = historyOf(100);
+  const first = pager.loadOlder(10);
+  await pager.loadUntil((oldest: number) => oldest < 75, 10);
+  await first;
+  assert.deepEqual(calls, [0, 91, 81]);
+  assert.deepEqual(
+    seen,
+    Array.from({ length: 30 }, (_, i) => 100 - i)
+  );
+});
+
+test(
+  'SCN-010：連續跳轉時較早的停下來；到底、沒有進展或讀取失敗也會結束',
+  { timeout: 3000 },
+  async () => {
+    const twice = historyOf(100);
+    let cancelled = false;
+    const earlier = twice.pager.loadUntil(
+      () => false,
+      10,
+      () => cancelled
+    );
+    cancelled = true;
+    await Promise.all([earlier, twice.pager.loadUntil((oldest: number) => oldest < 85, 10)]);
+    assert.equal(twice.calls.length, 2);
+
+    const all = historyOf(25);
+    await all.pager.loadUntil(() => false, 10);
+    assert.equal(all.seen.length, 25);
+
+    const stuck = createHistoryPager(
+      async () => ({ items: [{ timestamp: 5 }], hasMore: true, nextBeforeTimestamp: 5 }),
+      () => {}
+    );
+    await stuck.loadUntil(() => false, 10);
+
+    let failures = 0;
+    const failing = createHistoryPager(
+      async () => {
+        failures += 1;
+        throw new Error('斷線');
+      },
+      () => {}
+    );
+    await assert.rejects(
+      failing.loadUntil(() => false, 10),
+      /斷線/
+    );
+    await assert.rejects(failing.loadOlder(10), /斷線/);
+    assert.equal(failures, 2, '失敗後可以再試');
+  }
+);

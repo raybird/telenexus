@@ -1,6 +1,7 @@
 import { executionQueue } from './execution-queue.js';
 import { createLogger } from './logger.js';
 import type { MemoriaSyncTurn } from './memoria-sync.js';
+import { throwIfStopped, TurnStoppedError, waitUnlessStopped } from './turn-control.js';
 import type { MemoryIntent } from './memory-intent.js';
 import { parseMemoryIntent } from './memory-intent.js';
 import type { ReplyParts } from './agent-result.js';
@@ -140,6 +141,31 @@ export function toFoldedReply(parts: ReplyParts | undefined): FoldedReply | unde
   return { conclusion, process };
 }
 
+/** 被停止時不產生摘要：還在排隊就立刻離開，已經開始則等它收尾。 */
+async function summarizeUserMessage(
+  context: MessagePipelineContext,
+  stopSignal: AbortSignal | undefined
+): Promise<string | undefined> {
+  let started = false;
+  const work = executionQueue.enqueue(context.userId, 'chat-summary', 'normal', async () => {
+    throwIfStopped(stopSignal);
+    started = true;
+    const summary = await context.activeAgent.summarize(
+      context.msg.content,
+      ...(stopSignal ? [{ signal: stopSignal }] : [])
+    );
+    throwIfStopped(stopSignal);
+    return summary;
+  });
+  try {
+    return await waitUnlessStopped(work, stopSignal, () => !started);
+  } catch (error) {
+    // 訊息本身照常存入記憶，由 pipeline 接著結束這一則
+    if (error instanceof TurnStoppedError) return undefined;
+    throw error;
+  }
+}
+
 export async function persistUserMessage(options: PersistUserMessageOptions): Promise<void> {
   let userSummary: string | undefined;
   const { context } = options;
@@ -149,19 +175,7 @@ export async function persistUserMessage(options: PersistUserMessageOptions): Pr
       userId: context.userId,
       length: context.msg.content.length
     });
-    const { stopSignal } = options;
-    userSummary = await executionQueue.enqueue(context.userId, 'chat-summary', 'normal', async () =>
-      // 使用者已經停止這一則：訊息照常存，只是不再產生摘要
-      stopSignal?.aborted
-        ? undefined
-        : context.activeAgent.summarize(
-            context.msg.content,
-            ...(stopSignal ? [{ signal: stopSignal }] : [])
-          )
-    );
-    if (stopSignal?.aborted) {
-      userSummary = undefined;
-    }
+    userSummary = await summarizeUserMessage(context, options.stopSignal);
   }
 
   options.memory.addMessage(

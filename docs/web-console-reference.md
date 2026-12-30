@@ -71,7 +71,7 @@ WEB_USER_ID=
 - `POST /api/chat/stream`（SSE: `start` / `status` / `chunk` / `usage`，最後以 `done`、`stopped` 或 `error` 其中一個結束）
   - `start` 帶 `requestId`，供停止使用
   - `done` 帶 `failed: true` 代表 `reply` 是逾時、限流或上游錯誤的說明，不是模型的回答
-- `POST /api/chat/stop`：`{ requestId }`，只停止這一則。底層工作結束後串流才送出 `stopped`；已經結束的回 404
+- `POST /api/chat/stop`：`{ requestId }`，只停止這一則。送出 `stopped` 時這一則已經中止；經 runner 執行時，runner 收到斷線後終止子程序，下一則在 runner 排隊等它收尾，不會同時執行。已經結束的回 404
 - `GET /api/memory/stats`
 - `GET /api/memory-health`
 - `GET /api/memory/recent`

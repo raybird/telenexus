@@ -10,6 +10,8 @@ GitHub：https://github.com/raybird/telenexus/issues/34
 
 ## 現況
 
+**現行 review**: [review-a2f2ff7.md](./review-a2f2ff7.md)
+
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
 | GitHub issue #34 | `gh issue view 34 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-30 |
@@ -41,6 +43,7 @@ src/
 ├── core/model-config.ts      # 沿用，不改行為
 ├── core/turn-control.ts      # 新檔：只停止單一聊天回合
 ├── core/message-pipeline*.ts # 可改：接上停止訊號與失敗原因，Telegram 行為不變
+├── runner.ts                 # 可改：呼叫端停止不計入成功率
 ├── core/scheduler.ts         # 可改：新增預覽執行時間
 └── main.ts                   # 可改：傳入新設定
 ```
@@ -163,6 +166,7 @@ Feature: 簡單好用而且預設安全的 Web Console
 | 2026-12-30 | 建立，驗收條件待核准 |
 | 2026-12-30 | 核准 SCN-001～010 |
 | 2026-12-30 | 實作步驟 1～6 完成；停止聊天改用單則的停止訊號，不沿用 `/abort`（原因見 implementation-plan） |
+| 2026-12-30 | 第一次獨立審查退回，三項必修與五項建議已修正，待覆審 |
 
 ---
 **建立日期**: 2026-12-30  

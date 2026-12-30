@@ -539,14 +539,18 @@ const server = http.createServer(async (req, res) => {
         ok: false,
         httpStatus: 500,
         error: message,
-        errorType
+        errorType,
+        ...(controller.signal.aborted ? { reason: 'caller-disconnected' } : {})
       });
-      markRunnerResult({
-        requestId,
-        durationMs,
-        ok: false,
-        error: `${errorType}: ${message}`
-      });
+      // 呼叫端斷線（使用者停止、/abort）不是執行失敗，不計入成功率；呼叫端逾時由 telenexus 自己記錄
+      if (!controller.signal.aborted) {
+        markRunnerResult({
+          requestId,
+          durationMs,
+          ok: false,
+          error: `${errorType}: ${message}`
+        });
+      }
       logger.warn('run_error', { requestId, durationMs, error: message });
       emitEvent('runner_request_error', { requestId, durationMs, error: message, stream: false });
       if (!res.destroyed) sendJson(res, 500, { ok: false, requestId, durationMs, error: message });
@@ -708,14 +712,18 @@ const server = http.createServer(async (req, res) => {
         httpStatus: 500,
         error: message,
         errorType,
-        streaming: true
+        streaming: true,
+        ...(controller.signal.aborted ? { reason: 'caller-disconnected' } : {})
       });
-      markRunnerResult({
-        requestId,
-        durationMs,
-        ok: false,
-        error: `${errorType}: ${message}`
-      });
+      // 呼叫端斷線（使用者停止、/abort）不是執行失敗，不計入成功率；呼叫端逾時由 telenexus 自己記錄
+      if (!controller.signal.aborted) {
+        markRunnerResult({
+          requestId,
+          durationMs,
+          ok: false,
+          error: `${errorType}: ${message}`
+        });
+      }
       logger.warn('run_error', { requestId, durationMs, error: message, stream: true });
       emitEvent('runner_request_error', { requestId, durationMs, error: message, stream: true });
       try {

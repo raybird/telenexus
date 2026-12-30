@@ -58,7 +58,15 @@ export function checkApiRequest(
   return ALLOW;
 }
 
-/** 對外開放＝主機上綁的位址不是只有本機。Compose 以 WEB_PUBLISH_ADDR 決定，直接在主機執行時看 WEB_BIND。 */
+/**
+ * 主機上實際綁定的位址。容器內的 WEB_BIND 一定是 0.0.0.0，所以由 Compose 傳入 WEB_HOST_PUBLISH_ADDR；
+ * 直接在主機執行時沒有它，`.env` 的 WEB_PUBLISH_ADDR 也沒有作用，以程式監聽的位址為準。
+ */
+export function resolvePublishAddress(env: NodeJS.ProcessEnv, bindHost: string): string {
+  return env.WEB_HOST_PUBLISH_ADDR?.trim() || bindHost;
+}
+
+/** 不是只有本機連得到的位址，就算對外開放。 */
 export function isLoopbackAddress(address: string): boolean {
   const value = address
     .trim()
@@ -70,10 +78,13 @@ export function isLoopbackAddress(address: string): boolean {
 }
 
 export function parseAllowedHosts(raw: string | undefined): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
+  return (
+    (raw ?? '')
+      .split(',')
+      // 登記時常把連接埠一起寫上；檢查時只比對主機名稱
+      .map((item) => item.trim().toLowerCase().replace(/:\d+$/, ''))
+      .filter(Boolean)
+  );
 }
 
 function hasValidToken(

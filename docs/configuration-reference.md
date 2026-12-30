@@ -108,6 +108,7 @@ CONTEXT_REFRESH_MS=60000
 | `WEB_AUTH_TOKEN` | 空 | 設了之後 `/api/*` 要帶 token |
 | `WEB_TRUST_PRIVATE_NETWORK` | `false` | 設了 token 時，從內網直接連入的請求可以免 token；經過代理轉送的一律要 |
 | `WEB_ALLOWED_HOSTS` | 空 | 除了 `localhost` 與 IP 位址之外允許的主機名稱，逗號分隔 |
+| `WEB_HOST_PUBLISH_ADDR` | 由 Compose 傳入 | 不用設定。讓容器知道主機上綁的位址，用來判斷要不要顯示警告 |
 | `WEB_BIND` | 容器內 `0.0.0.0`、主機執行 `127.0.0.1` | 程式監聽的位址。Docker 部署不用設：改成 `127.0.0.1` 會讓主機連不進容器 |
 
 檢查順序與常見情況見 [Web Console Reference](./web-console-reference.md#誰連得到)。
