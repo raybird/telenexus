@@ -36,6 +36,11 @@ export function parsePercent(raw) {
   return Number.isFinite(value) ? value : null;
 }
 
+/** runner 啟動後、第一次執行前也會寫出 0.0%，那是還沒有紀錄，不是全部失敗。 */
+export function runnerSuccessRate(runner) {
+  return Number(runner?.total_requests) > 0 ? parsePercent(runner.success_rate) : null;
+}
+
 export function toErrorMessage(error) {
   if (error instanceof Error) {
     return error.message;

@@ -1,5 +1,5 @@
 import { byId, el } from '../utils/dom.js';
-import { toErrorMessage } from '../utils/format.js';
+import { runnerSuccessRate, toErrorMessage } from '../utils/format.js';
 
 const SNAPSHOTS = [
   ['runtime', '執行環境'],
@@ -54,7 +54,7 @@ export function mountStatusView(container, { services }) {
       ['目前模型', provider.model ?? '不明'],
       ['模型健康檢查', health, health !== '正常' && health !== '尚未檢查'],
       ['啟用中的排程', `${scheduler.activeSchedules ?? 0} 個`],
-      ['AI 執行成功率', runner.success_rate ?? '還沒有紀錄'],
+      ['AI 執行成功率', runnerSuccessRate(runner) === null ? '還沒有紀錄' : runner.success_rate],
       ['長期記憶服務', memoriaState, memoriaState === '連不到'],
       ['最近的錯誤', `${recent.length} 筆`, recent.length > 0]
     ];

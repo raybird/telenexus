@@ -1,7 +1,7 @@
 import { createState } from './state.js';
 import { createApi } from './api.js';
 import { normalizeRouteFromHash, ROUTE_TITLES } from './router.js';
-import { parsePercent } from './utils/format.js';
+import { runnerSuccessRate } from './utils/format.js';
 import { byId } from './utils/dom.js';
 import { createChatService } from './services/chat-service.js';
 import { createMemoryService } from './services/memory-service.js';
@@ -91,7 +91,7 @@ function describeProblem(structured) {
   }
   const gap = Number.parseInt(structured.memory?.archive_estimated_gap_recent_24h ?? '0', 10);
   if (gap > 10) return ['warn', `最近 24 小時有 ${gap} 筆對話還沒封存到記憶。`];
-  const success = parsePercent(structured.runner?.success_rate);
+  const success = runnerSuccessRate(structured.runner);
   if (success !== null && success < state.config.runnerWarnThreshold) {
     return ['warn', `AI 執行成功率只有 ${success}%，低於 ${state.config.runnerWarnThreshold}%。`];
   }

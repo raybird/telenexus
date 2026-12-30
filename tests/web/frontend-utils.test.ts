@@ -1,6 +1,7 @@
 // issue 0034：前端的純函式（不需要瀏覽器）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { toStructuredStatus } from '../../src/web/server.js';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -8,7 +9,7 @@ const load = (file: string) =>
   import(pathToFileURL(path.resolve(import.meta.dirname, '../../src/web/public/app', file)).href);
 const { buildCron, describeCron, parseCron } = await load('utils/cron.js');
 const { renderMarkdownToHtml } = await load('utils/markdown.js');
-const { formatRunTime } = await load('utils/format.js');
+const { formatRunTime, runnerSuccessRate } = await load('utils/format.js');
 const { createHistoryPager } = await load('utils/history-pager.js');
 
 test('SCN-006：每小時、每天、每週與自訂都產生對應的 cron', () => {
@@ -144,3 +145,24 @@ test(
     assert.equal(failures, 2, '失敗後可以再試');
   }
 );
+
+test('runner 還沒有執行紀錄時沒有成功率，有失敗才顯示 0%', () => {
+  const empty = {
+    runtime: '',
+    provider: '',
+    scheduler: '',
+    error: '',
+    memory: '',
+    memoria: '',
+    memoryIntent: '',
+    promptSession: ''
+  };
+  const rate = (runner: string) =>
+    runnerSuccessRate(toStructuredStatus({ ...empty, runner }).runner);
+  // runner 剛啟動就會寫出狀態檔，這時的 0.0% 不是失敗
+  assert.equal(rate('- Total Requests: 0\n- Success Rate: 0.0%'), null);
+  assert.equal(rate(''), null);
+  assert.equal(rate('- Total Requests: 2\n- Success Rate: 0.0%'), 0);
+  assert.equal(rate('- Total Requests: 3\n- Success Rate: 66.7%'), 66.7);
+  assert.equal(runnerSuccessRate(undefined), null);
+});
