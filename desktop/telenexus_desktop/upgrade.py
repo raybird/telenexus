@@ -7,16 +7,19 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import tarfile
 import tempfile
 import time
+import traceback
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 
 from . import releases
-from .deployment import COMPOSE_FILE, IMAGE, OVERRIDE_FILES, SERVICE_NAMES, Deployment, image_version
-from .progress import Progress, write_private
+from .deployment import COMPOSE_FILE, IMAGE, OVERRIDE_FILES, Container, Deployment, image_version
+from .progress import Progress, state_dir, write_private
 from .shell import OperationError, Redactor, clean_env, run
 
 STEPS = [
@@ -29,6 +32,7 @@ STEPS = [
     ("install", "套用新版本"),
     ("health", "確認服務健康與版本"),
 ]
+INSTALL_TIMEOUT = 1800.0
 HEALTH_TIMEOUT = 420.0
 RESUME_TIMEOUT = 180.0
 IDLE_TIMEOUT = 1800.0
@@ -49,7 +53,10 @@ class Upgrade:
         self.interrupt_work = interrupt_work
         self.progress = progress
         self.redact = Redactor(deployment.path / ".env")
-        self.was_running: list[str] = []
+        self.was_running: list[Container] = []
+        self.verified = False  # 備份通過檢查
+        self.installing = False  # 開始執行 install.sh
+        self.files_before = ""
         self.backup: Path | None = None
         self.current = ""
         self.volumes: dict[str, str] = {}
@@ -58,66 +65,91 @@ class Upgrade:
     # --- 流程 -------------------------------------------------------------
 
     def execute(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="telenexus-upgrade-") as temp:
-            touched = False  # 服務停過了
+        with tempfile.TemporaryDirectory(prefix="telenexus-upgrade-", ignore_cleanup_errors=True) as temp:
             try:
-                self._step("check")
-                self._check()
-                self._step("download")
-                bundle = self._download(Path(temp))
-                self._step("idle")
-                self._wait_idle()
-                self._step("stop")
-                self.was_running = self.deployment.running_services()
-                touched = True
-                self.deployment.stop(self.was_running)
-                self._step("backup")
-                self._create_backup()
-                self._step("verify")
-                self._verify_backup()
-            except BaseException as error:
-                # 到這裡為止部署檔都沒有動過，把服務恢復成原本的樣子就好
-                self._fail_before_install(error, touched)
-                raise
-            self._step("install")
-            before = self._deployment_digest()
-            try:
-                self._install(bundle)
-            except OperationError as error:
-                if self._deployment_digest() == before:
-                    self._fail_before_install(error, touched)
-                    raise
-                raise self._failed_after_install("套用新版本時失敗。", error.detail) from error
-            self._step("health")
-            self._confirm()
+                self._run(Path(temp))
+            except BaseException as error:  # 停止服務之後，任何意外都要走到恢復或退回說明
+                raise self._recover(error) from error
+
+    def _run(self, temp: Path) -> None:
+        self._step("check")
+        self._check()
+        self._step("download")
+        bundle = self._download(temp)
+        self._step("idle")
+        self._wait_idle()
+        self._step("stop")
+        self.was_running = self.deployment.running_containers()
+        self.deployment.stop(self.was_running)
+        self._step("backup")
+        self._create_backup()
+        self._step("verify")
+        self._verify_backup()
+        self.verified = True
+        self.files_before = self._deployment_digest()
+        # 先記下退回命令才開始套用：程序在途中被強制終止時，畫面上仍然看得到
+        self.progress.record(restore=f"bash {shlex.quote(str(self.backup / 'restore.sh'))}")
+        self._step("install")
+        self.installing = True
+        self._install(bundle)
+        self._step("health")
+        self._confirm()
+        self.progress.update(restore="")
 
     def _step(self, key: str) -> None:
         self.progress.step(key)
         self.log(dict(STEPS)[key])
 
     def log(self, text: str) -> None:
-        line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {self.redact(text)}"
-        self._log.append(line)
+        self._log.append(f"{datetime.now():%Y-%m-%d %H:%M:%S} {self.redact(text)}")
         if self.backup:
-            write_private(self.backup / "upgrade.log", "\n".join(self._log) + "\n")
+            with suppress(OSError):  # 磁碟滿了也不能因為寫紀錄而中斷
+                write_private(self.backup / "upgrade.log", "\n".join(self._log) + "\n")
 
-    def _fail_before_install(self, error: BaseException, touched: bool) -> None:
-        self.log(f"失敗，沒有升級：{error}")
-        if isinstance(error, OperationError) and error.detail:
-            self.log(error.detail)
-        if not touched:
-            return
-        note = "服務已恢復成升級前的狀態。"
+    # --- 失敗處理 ----------------------------------------------------------
+
+    def _recover(self, error: BaseException) -> OperationError:
+        """部署檔還沒動過就恢復服務，動過就提供退回命令；回傳要給使用者看的失敗。"""
+        with suppress(ValueError):  # 不在主執行緒時不能設定
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if isinstance(error, OperationError):
+            message, detail = error.message, error.detail
+        else:
+            message, detail = "發生沒有預期的錯誤。", "".join(traceback.format_exception(error))[-2000:]
+
+        if self.installing and self._files_changed():
+            message += f"沒有自動退回，資料也沒有被覆寫。要退回 {self.current}，請在終端機執行畫面上的命令。"
+        else:
+            self._discard_incomplete_backup()
+            if self.was_running:
+                message += f"沒有升級，{self._resume()}"
+            self.progress.update(restore="")
+        self.log(f"失敗：{message}\n{detail}")
+        return OperationError(message, self.redact(detail))
+
+    def _files_changed(self) -> bool:
+        try:
+            return self._deployment_digest() != self.files_before
+        except Exception:  # noqa: BLE001 - 讀不到就當成動過，保留退回的方法
+            return True
+
+    def _discard_incomplete_backup(self) -> None:
+        """沒通過檢查的備份不能用來退回，留著只會占空間；紀錄保留。"""
+        if self.backup and not self.verified:
+            with suppress(OSError):
+                for path in self.backup.iterdir():
+                    if path.name != "upgrade.log":
+                        path.unlink()
+
+    def _resume(self) -> str:
         try:
             self.deployment.resume(self.was_running)
-            problems = self.deployment.wait_ready(self.was_running, RESUME_TIMEOUT)
-            if problems:
-                note = f"已重新啟動原本的服務，但還沒完全正常：{'；'.join(problems)}"
-        except OperationError as resume_error:
-            note = f"重新啟動原本的服務也失敗了，請按「啟動」再試一次。{resume_error.message}"
-        self.log(note)
-        if isinstance(error, OperationError):
-            error.message = f"{error.message}沒有升級，{note}"
+            problems = self.deployment.wait_ready([box.service for box in self.was_running], RESUME_TIMEOUT)
+        except Exception as error:  # noqa: BLE001 - 不能蓋掉原本失敗的原因
+            return f"重新啟動原本的服務也失敗了，請按「啟動」再試一次。{getattr(error, 'message', error)}"
+        if problems:
+            return f"已重新啟動原本的服務，但還沒完全正常：{'；'.join(problems)}。"
+        return "服務已恢復成升級前的狀態。"
 
     # --- 1 檢查 -----------------------------------------------------------
 
@@ -247,7 +279,11 @@ class Upgrade:
             if time.monotonic() >= deadline:
                 reason = "一直有工作在執行" if work.known else "無法判斷有沒有工作在執行"
                 raise OperationError(f"{reason}，所以沒有停止服務，也沒有升級。請稍後再試。")
-            self.progress.update(message="聊天或排程的工作正在執行，結束後會自動繼續。")
+            self.progress.update(
+                message="聊天或排程的工作正在執行，結束後會自動繼續。"
+                if work.known
+                else "暫時無法判斷有沒有工作在執行，稍後會再確認。"
+            )
             time.sleep(IDLE_POLL)
 
     # --- 4 備份 -----------------------------------------------------------
@@ -266,7 +302,7 @@ class Upgrade:
         self._archive("files.tar.gz", mounts, names)
         for key, name in self.volumes.items():
             self._archive(f"{key}.tar.gz", ["-v", f"{name}:/from:ro"], ["."])
-        write_private(backup / "restore.sh", self._restore_script())
+        write_private(backup / "restore.sh", self._restore_script(names))
 
     def _archive(self, filename: str, mounts: list[str], names: list[str]) -> None:
         self.progress.update(message=f"備份 {filename}")
@@ -319,50 +355,89 @@ class Upgrade:
             "from": self.current,
             "to": self.target,
             "project": self.deployment.project,
-            "running_services": self.was_running,
+            "running_services": [box.service for box in self.was_running],
             "volumes": self.volumes,
             "files": summary,
         }
         write_private(self.backup / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
         self.log("備份檢查通過")
 
-    def _restore_script(self) -> str:
+    def _restore_script(self, names: list[str]) -> str:
+        """退回腳本。重複執行、上次中斷在一半、目前的部署檔已經壞掉，都要能用。"""
         q = shlex.quote
-        lines = [
-            "#!/usr/bin/env bash",
-            f"# 退回 {self.current}：把部署檔、data/ 與 Memoria、OpenCode 的資料還原成升級前的內容。",
-            f"# 升級到 {self.target} 之後新增的對話、記憶與排程會消失。現在的 data/ 會改名保留，volume 的內容會被取代。",
-            "# 使用方式：bash restore.sh",
-            "set -euo pipefail",
-            f"DEPLOY={q(str(self.deployment.path))}",
-            'BACKUP="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
-            f"IMAGE={q(self._tool_image)}",
-            "",
-            'cd "$BACKUP"',
-            "for file in files memoria_data opencode_auth opencode_config; do gzip -t \"$file.tar.gz\"; done",
-            'docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull "$IMAGE"',
-            "",
-            'cd "$DEPLOY"',
-            "docker compose --profile '*' stop",
-            'STAMP="$(date +%Y%m%d-%H%M%S)"',
-            'mv data "data.before-restore-$STAMP"',
-            "rm -rf skills",
-            'tar -xzf "$BACKUP/files.tar.gz" --no-same-owner',
-        ]
-        for key, name in self.volumes.items():
-            lines.append(
-                f"docker run --rm -i --network none --user 0:0 -v {q(name)}:/to --entrypoint sh \"$IMAGE\" "
-                f"-c 'find /to -mindepth 1 -delete && tar -xzf - --numeric-owner -C /to' < \"$BACKUP/{key}.tar.gz\""
-            )
-        lines += [
-            f"docker compose --profile '*' up -d --force-recreate {' '.join(map(q, self.was_running))}".rstrip()
-            if self.was_running
-            else "docker compose create --force-recreate",
-            "docker compose ps",
-            f'echo "已退回 {self.current}。升級後的 data/ 保留在 data.before-restore-$STAMP。"',
-            "",
-        ]
-        return "\n".join(lines)
+        defined = self.deployment.config()["services"]
+        services = " ".join(q(box.service) for box in self.was_running if box.service in defined)
+        others = " ".join(q(box.id) for box in self.was_running if box.service not in defined)
+        start = f"docker compose --profile '*' up -d --force-recreate {services}" if services else ""
+        volumes = "\n".join(f"restore_volume {key} {q(name)}" for key, name in self.volumes.items())
+        return f"""#!/usr/bin/env bash
+# 退回 {self.current}：把部署檔、data/ 與 Memoria、OpenCode 的資料還原成升級前的內容。
+# 升級到 {self.target} 之後新增的對話、記憶與排程會消失。現在的 data/ 會改名保留，volume 的內容會被取代。
+# 使用方式：bash restore.sh（中斷了可以再執行一次）
+set -euo pipefail
+unset "${{!COMPOSE_@}}" # 終端機裡的設定會讓 Compose 操作到別的專案
+DEPLOY={q(str(self.deployment.path))}
+PROJECT={q(self.deployment.project)}
+IMAGE={q(self._tool_image)}
+LOCK={q(str(state_dir(self.deployment.path) / "lock"))}
+VOLUMES=({" ".join(map(q, self.volumes.values()))})
+BACKUP="$(cd "$(dirname "${{BASH_SOURCE[0]}}")" && pwd)"
+
+fail() {{
+  echo "✗ $*" >&2
+  exit 1
+}}
+
+restore_volume() {{
+  echo "還原 $1"
+  docker run --rm -i --network none --user 0:0 -v "$2:/to" --entrypoint sh "$IMAGE" \\
+    -c 'find /to -mindepth 1 -delete && tar -xzf - --numeric-owner -C /to' < "$BACKUP/$1.tar.gz"
+}}
+
+mkdir -p "$(dirname "$LOCK")"
+exec 9> "$LOCK"
+flock -n 9 || fail "另一個操作正在進行，請等它完成。"
+
+# 先做完所有可能失敗的準備，這之前沒有更動任何東西
+for file in files {" ".join(self.volumes)}; do
+  gzip -t "$BACKUP/$file.tar.gz" || fail "備份檔 $file.tar.gz 損壞，沒有更動任何東西。"
+done
+docker image inspect "$IMAGE" > /dev/null 2>&1 || docker pull "$IMAGE"
+cd "$DEPLOY"
+STAGE="$(mktemp -d "$DEPLOY/.restore.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+tar -xzf "$BACKUP/files.tar.gz" --no-same-owner -C "$STAGE"
+
+# 依專案標籤找容器：目前的 docker-compose.yml 可能不完整，不能靠它停止服務
+echo "停止服務"
+RUNNING="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT")"
+# shellcheck disable=SC2086
+[ -z "$RUNNING" ] || docker stop $RUNNING > /dev/null
+for volume in "${{VOLUMES[@]}}"; do
+  USERS="$(docker ps -q --filter "volume=$volume")"
+  [ -z "$USERS" ] || fail "還有容器正在使用 $volume，資料沒有更動。請先停止它：$USERS"
+done
+
+KEPT=""
+if [ -e data ]; then
+  KEPT="data.before-restore-$(date +%Y%m%d-%H%M%S)"
+  while [ -e "$KEPT" ]; do
+    sleep 1
+    KEPT="data.before-restore-$(date +%Y%m%d-%H%M%S)"
+  done
+  mv data "$KEPT"
+fi
+for name in {" ".join(map(q, names))}; do
+  rm -rf "${{DEPLOY:?}}/$name"
+  mv "$STAGE/$name" "$DEPLOY/$name"
+done
+{volumes}
+
+{start or "docker compose create --force-recreate"}
+{f"docker start {others} || true" if others else ""}
+docker compose ps
+echo "✓ 已退回 {self.current}。${{KEPT:+升級後的 data/ 保留在 $KEPT。}}"
+"""
 
     # --- 5 套用 -----------------------------------------------------------
 
@@ -380,48 +455,49 @@ class Upgrade:
     def _install(self, bundle: Path) -> None:
         # 新的 session 沒有控制終端機，install.sh 會採用升級的預設答案（繼續）
         command = ["bash", str(bundle / "scripts" / "install.sh"), "--upgrade", "--version", self.target]
-        with subprocess.Popen(
+        process = subprocess.Popen(
             command, cwd=self.deployment.path, env=clean_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, start_new_session=True, umask=0o022,
-        ) as process:  # fmt: skip
-            output = process.stdout.read().decode(errors="replace")
+            stderr=subprocess.STDOUT, start_new_session=True, umask=0o022, text=True, errors="replace",
+        )  # fmt: skip
+        problem = "安裝程式執行失敗。"
+        try:
+            output, _ = process.communicate(timeout=INSTALL_TIMEOUT)
+        except BaseException as error:
+            # 連同它啟動的 docker 命令一起結束，之後不會再有東西更動部署
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            output, _ = process.communicate()
+            if not isinstance(error, subprocess.TimeoutExpired):
+                self.log(output)
+                raise
+            problem = f"安裝程式超過 {INSTALL_TIMEOUT / 60:.0f} 分鐘沒有完成，已經停止它。"
         self.log(output)
         if process.returncode != 0:
-            raise OperationError("安裝程式執行失敗。", self.redact(output)[-2000:])
+            raise OperationError(problem, output[-2000:])
 
     # --- 6 確認 -----------------------------------------------------------
 
     def _confirm(self) -> None:
         self.deployment = Deployment(self.deployment.path)
+        defined = self.deployment.config()["services"]
         services = self.deployment.default_services()
-        extra = [name for name in self.was_running if name not in services and name in SERVICE_NAMES]
-        try:
-            if extra:  # 選用服務不會跟著 install.sh 重建，原本有開的要一起換到新版
-                self.deployment.compose("up", "-d", "--no-deps", *extra, timeout=600)
-            problems = self.deployment.wait_ready([*services, *extra], HEALTH_TIMEOUT, version=self.target)
-            detail = self.deployment.recent_logs([*services, *extra]) if problems else ""
-            if not problems:
-                reported = self._reported_version()
-                if reported != self.target:
-                    problems = [f"主服務回報的版本是 {reported}"]
-        except OperationError as error:
-            raise self._failed_after_install("確認新版本時失敗。", f"{error.message}\n{error.detail}") from error
+        extra = [box.service for box in self.was_running if box.service in defined and box.service not in services]
+        if extra:  # 選用服務不會跟著 install.sh 重建，原本有開的要一起換到新版
+            self.deployment.compose("up", "-d", "--no-deps", *extra, timeout=600)
+        # Compose 檔裡已經沒有的服務不會重建，原本在執行的話要恢復
+        self.deployment.resume([box for box in self.was_running if box.service not in defined])
+        problems = self.deployment.wait_ready([*services, *extra], HEALTH_TIMEOUT, version=self.target)
         if problems:
-            raise self._failed_after_install(f"新版本沒有正常執行：{'；'.join(problems)}。", detail)
+            logs = self.deployment.recent_logs([*services, *extra])
+            raise OperationError(f"新版本沒有正常執行：{'；'.join(problems)}。", logs)
+        reported = self._reported_version()
+        if reported != self.target:
+            raise OperationError(f"新版本沒有正常執行：主服務回報的版本是 {reported}。")
         self.log(f"升級完成：{self.current} → {self.target}")
 
     def _reported_version(self) -> str:
         script = "console.log('v'+JSON.parse(require('fs').readFileSync('/app/package.json','utf8')).version)"
         return self.deployment.compose("exec", "-T", "telenexus", "node", "-e", script, timeout=30).strip()
-
-    def _failed_after_install(self, message: str, detail: str) -> OperationError:
-        command = f"bash {shlex.quote(str(self.backup / 'restore.sh'))}"
-        self.log(f"{message}\n{detail}")
-        self.progress.update(restore=command)
-        return OperationError(
-            f"{message}沒有自動退回，資料也沒有被覆寫。要退回 {self.current}，請在終端機執行畫面上的命令。",
-            self.redact(detail),
-        )
 
 
 def _gib(size: int) -> str:

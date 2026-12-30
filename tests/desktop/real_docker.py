@@ -123,6 +123,8 @@ def main(base: Path) -> None:
         digest = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in backup.iterdir()}
         seed(deployment, "after")
         assert seeds(deployment) != expected
+        # 最糟的情況：新版部署檔只解壓到一半，docker-compose.yml 是空的，服務還在執行
+        (path / "docker-compose.yml").write_text("")
         done = subprocess.run(["bash", str(backup / "restore.sh")], capture_output=True, text=True, check=False, cwd="/")
         assert done.returncode == 0, done.stdout + done.stderr
         problems = deployment.wait_ready(deployment.default_services(), 240, version=OLD)
@@ -131,7 +133,7 @@ def main(base: Path) -> None:
         assert digest == {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in backup.iterdir()}
         kept = list(path.glob("data.before-restore-*"))
         assert len(kept) == 1 and (kept[0] / "lab-seed.txt").read_text() == "after"
-        say(f"已用 restore.sh 退回 {OLD}，資料與升級前相同")
+        say(f"部署檔清空後仍能用 restore.sh 退回 {OLD}，資料與升級前相同")
         assert worker.execute(path, "stop") and not deployment.running_services()
         assert others(project) == before, set(others(project)) ^ set(before)
         say("其他專案的容器與 volume 都沒有變化")

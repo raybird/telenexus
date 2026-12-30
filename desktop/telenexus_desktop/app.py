@@ -18,7 +18,7 @@ from . import launch, releases  # noqa: E402
 from .config import load_deployment  # noqa: E402
 from .deployment import Deployment, Problem, Status, Work  # noqa: E402
 from .progress import read_progress, state_dir  # noqa: E402
-from .shell import OperationError  # noqa: E402
+from .shell import OperationError, Redactor  # noqa: E402
 
 APP_ID = "io.github.raybird.TeleNexus"
 REFRESH_SECONDS = 5
@@ -227,7 +227,7 @@ class Window(Adw.ApplicationWindow):
             self.problem.set_title("無法管理 TeleNexus" if isinstance(error, Problem) else "讀取狀態失敗")
             self.problem.set_description(GLib.markup_escape_text(error.message))
             self.problem_text.set_label(getattr(error, "hint", "請稍後再試一次。"))
-            self.problem_detail.set_label(error.detail)
+            self.problem_detail.set_label(self._redacted(error.detail))
             self.problem_detail.set_visible(bool(error.detail))
             if self.stack.get_visible_child_name() != "problem":
                 self.stack.set_visible_child_name("problem")
@@ -422,8 +422,11 @@ class Window(Adw.ApplicationWindow):
 
         in_background(lambda: Deployment(self.path).work(), answered)
 
+    def _redacted(self, text: str) -> str:
+        return Redactor(self.path / ".env")(text)
+
     def _alert(self, heading: str, error: OperationError) -> None:
-        body = f"{error.message}\n\n{error.detail}".strip()
+        body = self._redacted(f"{error.message}\n\n{error.detail}".strip())
         dialog = Adw.AlertDialog(heading=heading, body=body, close_response="ok")
         dialog.add_response("ok", "關閉")
         dialog.present(self)

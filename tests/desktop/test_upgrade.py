@@ -1,12 +1,17 @@
 """issue 0035 SCN-006～009：升級的順序、備份、失敗處理與紀錄。"""
 
 import json
+import os
+import shutil
+import subprocess
 import tarfile
+import time
 import unittest
 from unittest import mock
 
-from support import NEW, OLD, SERVICES, TOKEN, DesktopCase
+from support import NEW, OLD, SERVICES, TOKEN, DesktopCase, compose_text
 from telenexus_desktop import progress, upgrade, worker
+from telenexus_desktop.shell import OperationError
 
 
 class UpgradeCase(DesktopCase):
@@ -25,7 +30,7 @@ class UpgradeCase(DesktopCase):
         self.assertIn(f":{OLD}", (self.path / "docker-compose.yml").read_text())
         self.assertEqual(self.running(), sorted(SERVICES))
         self.assertNotIn("up", self.actions())
-        self.assertNotIn("restore", data)
+        self.assertFalse(data.get("restore"))
 
 
 class SuccessTest(UpgradeCase):
@@ -69,6 +74,15 @@ class SuccessTest(UpgradeCase):
         for text in (log, (backup / "manifest.json").read_text(), (backup / "restore.sh").read_text()):
             self.assertNotIn(TOKEN, text)
         self.assertNotIn(TOKEN, (progress.state_dir(self.path) / "progress.json").read_text())
+
+    def test_service_added_by_the_user_keeps_its_own_version(self):
+        self.set_state(custom_service=True)
+        self.set_box("redis", image="redis:7")
+        self.assertEqual(self.upgrade()["status"], "succeeded")
+
+    def test_failing_to_update_the_app_is_still_a_success(self):
+        self.patch(mock.patch.object(worker, "_refresh_app", side_effect=TimeoutError("slow")))
+        self.assertEqual(self.upgrade()["status"], "succeeded")
 
     def test_optional_service_moves_to_the_new_version_too(self):
         self.set_box("memoria-ui")
@@ -153,9 +167,45 @@ class FailureBeforeInstallTest(UpgradeCase):
         self.assertFalse(worker.execute(self.path, "upgrade", OLD))
         self.assertEqual(self.actions(), [])
 
-    def test_unexpected_error_still_resumes_and_reports(self):
-        self.patch(mock.patch.object(upgrade.Upgrade, "_verify_backup", side_effect=RuntimeError("bug")))
-        self.assert_untouched(self.upgrade())
+    def test_unexpected_error_anywhere_after_stopping_still_resumes(self):
+        for step in ("_create_backup", "_archive", "_verify_backup", "_deployment_digest"):
+            for error in (RuntimeError("bug"), OSError(28, "No space left on device"), OperationError("終止")):
+                with self.subTest(step=step, error=error), mock.patch.object(upgrade.Upgrade, step, side_effect=error):
+                    data = self.upgrade()
+                    self.assert_untouched(data)
+                    self.assertIn("服務已恢復成升級前的狀態", data["message"])
+
+    def test_full_disk_never_leaves_services_stopped(self):
+        """備份寫到一半磁碟滿了：連紀錄與進度都寫不進去，服務還是要恢復。"""
+        real = progress.write_private
+
+        stopped = []
+
+        def full(path, text):
+            if self.running() != sorted(SERVICES):
+                stopped.append(True)
+            if stopped and path.name == "upgrade.log":  # 恢復之後備份所在的磁碟仍然是滿的
+                raise OSError(28, "No space left on device")
+            if any(box["state"] != "running" for box in self.state["boxes"].values()):
+                raise OSError(28, "No space left on device")
+            real(path, text)
+
+        self.set_state(fail={"tar": "No space left on device"})
+        with mock.patch.object(upgrade, "write_private", full), mock.patch.object(progress, "write_private", full):
+            data = self.upgrade()
+        self.assert_untouched(data)
+        self.assertIn("服務已恢復成升級前的狀態", data["message"])
+        left = [path.name for path in self.backups()[0].iterdir()]
+        self.assertEqual([name for name in left if name != "upgrade.log"], [], "不完整的備份不能留著占空間或被誤用")
+
+    def test_container_of_a_removed_service_does_not_block_the_upgrade(self):
+        self.set_box("old-service")
+        self.set_state(fail={"tar": "read error"})
+        self.assertEqual(self.upgrade()["status"], "failed")
+        self.assertEqual(self.running(), sorted([*SERVICES, "old-service"]))
+        self.set_state(fail={})
+        self.assertEqual(self.upgrade()["status"], "succeeded")
+        self.assertIn("old-service", self.running())
 
 
 class FailureAfterInstallTest(UpgradeCase):
@@ -185,12 +235,118 @@ class FailureAfterInstallTest(UpgradeCase):
         self.assert_not_rolled_back(self.upgrade())
 
 
+    def test_unexpected_errors_also_show_how_to_go_back(self):
+        for step in ("_confirm", "_reported_version"):
+            with self.subTest(step=step), mock.patch.object(upgrade.Upgrade, step, side_effect=RuntimeError("bug")):
+                (self.path / "docker-compose.yml").write_text(compose_text(OLD))
+                shutil.rmtree(self.path / "backups", ignore_errors=True)
+                self.assert_not_rolled_back(self.upgrade())
+
+    def test_restore_command_is_recorded_before_installing(self):
+        """程序在套用途中被強制終止時，畫面仍要有退回命令。"""
+        seen = []
+        real = upgrade.Upgrade._install
+
+        def install(this, bundle):
+            seen.append(progress.read_progress(self.path)["restore"])
+            real(this, bundle)
+
+        self.patch(mock.patch.object(upgrade.Upgrade, "_install", install))
+        data = self.upgrade()
+        self.assertIn("restore.sh", seen[0])
+        self.assertEqual(data["restore"], "", "成功之後不再顯示")
+
+    def test_stuck_installer_is_stopped(self):
+        self.patch(mock.patch.object(upgrade, "INSTALL_TIMEOUT", 0.5))
+        self.installer = f"sed -i 's/:{OLD}/:{NEW}/' docker-compose.yml; sleep 60 & wait\n"
+        started = time.monotonic()
+        self.assert_not_rolled_back(self.upgrade())
+        self.assertLess(time.monotonic() - started, 15)
+
+
+class RestoreTest(UpgradeCase):
+    """真的執行產生的 restore.sh。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.set_box("memoria-ui")
+        self.assertEqual(self.upgrade()["status"], "succeeded")
+        self.script = self.backups()[0] / "restore.sh"
+        # 升級後資料改變了
+        (self.path / "data/moltbot.db").write_text("after")
+        (self.path / "bot/NEW.md").write_text("new")
+        for key in upgrade.REQUIRED_VOLUMES:
+            volume = self.bin / "volumes" / f"tn_{key}"
+            (volume / "content").write_text("after")
+            (volume / "extra").write_text("after")
+
+    def restore(self, code=0, **env):
+        done = subprocess.run(
+            ["bash", self.script], capture_output=True, text=True, check=False, cwd="/", env={**os.environ, **env}
+        )
+        self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        return done.stdout + done.stderr
+
+    def assert_restored(self):
+        self.assertIn(f":{OLD}", (self.path / "docker-compose.yml").read_text())
+        self.assertEqual((self.path / "data/moltbot.db").read_text(), "history")
+        self.assertIn(TOKEN, (self.path / ".env").read_text())
+        self.assertFalse((self.path / "bot/NEW.md").exists())
+        for key in upgrade.REQUIRED_VOLUMES:
+            volume = self.bin / "volumes" / f"tn_{key}"
+            self.assertEqual([(p.name, p.read_text()) for p in volume.iterdir()], [("content", key)])
+        self.assertEqual({box["image"].rpartition(":")[2] for box in self.state["boxes"].values()}, {OLD})
+        self.assertEqual(self.running(), sorted([*SERVICES, "memoria-ui"]))
+        self.assertEqual(list(self.path.glob(".restore.*")), [])
+
+    def kept(self):
+        return [(path / "moltbot.db").read_text() for path in sorted(self.path.glob("data.before-restore-*"))]
+
+    def test_restores_everything_and_keeps_the_newer_data(self):
+        self.restore(COMPOSE_PROJECT_NAME="other", COMPOSE_FILE="/nonexistent")
+        self.assert_restored()
+        self.assertEqual(self.kept(), ["after"])
+        self.restore()  # 再執行一次也安全
+        self.assert_restored()
+        self.assertEqual(sorted(self.kept()), ["after", "history"])
+
+    def test_works_when_the_new_files_are_broken_or_missing(self):
+        """新版部署檔只解壓到一半時，restore.sh 是唯一的退路。"""
+        for broken in ("", None):
+            with self.subTest(broken=broken):
+                compose = self.path / "docker-compose.yml"
+                compose.unlink() if broken is None else compose.write_text(broken)
+                shutil.rmtree(self.path / "skills")
+                if broken is None:
+                    shutil.rmtree(self.path / "data")  # 上次剛好在搬走之後中斷
+                self.restore()
+                self.assert_restored()
+
+    def test_damaged_backup_changes_nothing(self):
+        (self.script.parent / "opencode_auth.tar.gz").write_bytes(b"broken")
+        self.set_state(calls=[])
+        self.restore(code=1)
+        self.assertEqual((self.path / "data/moltbot.db").read_text(), "after")
+        self.assertEqual(self.actions(), [])
+
+    def test_refuses_while_another_operation_runs(self):
+        with progress.operation_lock(self.path):
+            self.assertIn("另一個操作", self.restore(code=1))
+        self.assertEqual((self.path / "data/moltbot.db").read_text(), "after")
+
+    def test_never_rewrites_a_volume_still_in_use(self):
+        self.set_state(ignore_stop=True)
+        self.restore(code=1)
+        self.assertEqual((self.path / "data/moltbot.db").read_text(), "after")
+        self.assertEqual((self.bin / "volumes/tn_memoria_data/content").read_text(), "after")
+
+
 class WorkTest(UpgradeCase):
     def test_waits_for_work_started_during_download(self):
         self.set_state(work={"telenexus": [[1, 2], [1, 0], [0, 0]], "agent-runner": [[0, 0]]})
         self.upgrade()
         calls = self.state["calls"]
-        stop = next(i for i, call in enumerate(calls) if "stop" in call)
+        stop = next(i for i, call in enumerate(calls) if call[0] == "stop")
         self.assertEqual(sum("exec" in call and "telenexus" in call for call in calls[:stop]), 3)
 
     def test_busy_or_unknown_never_stops_services(self):

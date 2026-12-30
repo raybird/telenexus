@@ -30,7 +30,11 @@ case "${1:-}" in
     exit 0
     ;;
   --remove)
-    rm -rf "$APP" "${XDG_CONFIG_HOME:-$HOME/.config}/telenexus-desktop"
+    STATE="${XDG_STATE_HOME:-$HOME/.local/state}/telenexus-desktop"
+    for lock in "$STATE"/*/lock; do
+      [ ! -e "$lock" ] || flock -n "$lock" true || abort "有操作正在進行，請等它完成再移除。"
+    done
+    rm -rf "$APP" "$STATE" "${XDG_CONFIG_HOME:-$HOME/.config}/telenexus-desktop"
     rm -f "$LAUNCHER" "$ICON"
     refresh_desktop
     echo "✓ 已移除 TeleNexus 桌面控制程式。服務、資料與備份都沒有更動。"

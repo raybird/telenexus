@@ -207,8 +207,11 @@ class Deployment:
         names.sort(key=lambda name: (order.index(name) if name in order else len(order), name))
         return Status(image_version(config), [Service(name, boxes.get(name)) for name in names])
 
+    def running_containers(self) -> list[Container]:
+        return [box for box in self.containers() if box.running]
+
     def running_services(self) -> list[str]:
-        return sorted(box.service for box in self.containers() if box.running)
+        return sorted(box.service for box in self.running_containers())
 
     def work(self) -> Work:
         """有沒有聊天或排程的工作在執行。任何一邊讀不到就是無法判斷，除非另一邊已經確定有工作。"""
@@ -243,21 +246,30 @@ class Deployment:
 
     # --- 啟停 -------------------------------------------------------------
 
-    def start(self) -> None:
-        self.compose("up", "-d", *self.default_services(), timeout=1800)
+    def start(self) -> list[str]:
+        """啟動狀態頁列出的服務，包含開過的選用服務；回傳服務名稱。"""
+        services = self.status().services
+        names = [service.name for service in services]
+        # 還有服務在執行時不重建它們，否則設定改過的容器會被換掉，執行中的工作跟著中斷
+        busy = any(service.container and service.container.running for service in services)
+        self.compose("up", "-d", *(["--no-recreate"] if busy else []), *names, timeout=1800)
+        return names
 
-    def stop(self, services: list[str] | None = None) -> None:
-        targets = services if services is not None else self.running_services()
+    def stop(self, boxes: list[Container] | None = None) -> None:
+        """停止指定的容器；省略時是狀態頁列出的服務。直接用容器 ID，不受 Compose 檔的內容影響。"""
+        if boxes is None:
+            boxes = [service.container for service in self.status().services if service.container]
+        targets = {box.id for box in boxes if box.running}
         if targets:
-            self.compose("stop", *targets, timeout=300)
-        left = [name for name in self.running_services() if services is None or name in services]
+            run(["docker", "stop", *sorted(targets)], timeout=300)
+        left = [box.service for box in self.running_containers() if box.id in targets]
         if left:
             raise OperationError(f"服務沒有停止：{'、'.join(left)}")
 
-    def resume(self, services: list[str]) -> None:
+    def resume(self, boxes: list[Container]) -> None:
         """讓原本就存在的容器恢復執行，不重建。"""
-        if services:
-            self.compose("start", *services, timeout=300)
+        if boxes:
+            run(["docker", "start", *(box.id for box in boxes)], timeout=300)
 
     def default_services(self) -> list[str]:
         return [name for name, item in self.config()["services"].items() if not item.get("profiles")]
@@ -272,7 +284,7 @@ class Deployment:
                 service = Service(name, boxes.get(name))
                 if not (service.container and service.container.ready):
                     problems.append(f"{service.title}：{service.summary}")
-                elif version and service.container.image.rpartition(":")[2] != version:
+                elif version and name in SERVICE_NAMES and service.container.image.rpartition(":")[2] != version:
                     problems.append(f"{service.title}：版本是 {service.container.image.rpartition(':')[2]}")
             if not problems or time.monotonic() >= deadline:
                 return problems

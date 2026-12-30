@@ -136,6 +136,34 @@ class OperationTest(DesktopCase):
         for call in self.state["calls"]:
             self.assertFalse({"down", "rm", "prune", "--volumes"} & set(call), call)
 
+    def test_optional_service_comes_back_after_restart(self):
+        self.set_box("memoria-ui")
+        for operations in (["restart"], ["stop", "start"]):
+            for operation in operations:
+                self.assertTrue(worker.execute(self.path, operation))
+            self.assertIn("memoria-ui", self.running())
+            self.assertEqual(self.deployment.status().overall, "running")
+
+    def test_success_always_matches_the_status_page(self):
+        self.set_box("memoria-ui")
+        self.patch(mock.patch.object(worker, "READY_TIMEOUT", 0.05))
+        self.set_state(health_after_up={"memoria-ui": "unhealthy"})
+        self.assertFalse(worker.execute(self.path, "restart"))
+        self.assertEqual(self.deployment.status().overall, "partial")
+
+    def test_start_never_replaces_a_running_service(self):
+        """部分服務停止時按啟動，不能重建還在執行的容器而中斷工作。"""
+        self.set_box("memoria", state="exited")
+        self.set_box("telenexus", image="ghcr.io/raybird/telenexus:v2.44.0")  # 設定改過，compose 會想重建
+        self.assertTrue(worker.execute(self.path, "start"))
+        self.assertEqual(self.running(), sorted(SERVICES))
+        self.assertTrue(self.state["boxes"]["telenexus"]["image"].endswith("v2.44.0"))
+
+    def test_container_of_a_removed_service_is_left_alone(self):
+        self.set_box("old-service")
+        self.assertTrue(worker.execute(self.path, "stop"))
+        self.assertEqual(self.running(), ["old-service"])
+
     def test_failure_shows_reason_and_redacted_output(self):
         self.set_state(fail={"up": f"port is already allocated {TOKEN}"})
         self.assertFalse(worker.execute(self.path, "start"))
@@ -229,6 +257,9 @@ class RedactorTest(DesktopCase):
     def test_masks_env_secrets_and_telegram_tokens(self):
         redact = Redactor(self.path / ".env")
         self.assertEqual(redact("a web-secret b 3030"), "a *** b 3030")
+        (self.path / ".env").write_text("A_TOKEN=plain-secret # 註解\nB_KEY='quo ted' # 註解\nC_PASS=has#hash\n")
+        redact = Redactor(self.path / ".env")
+        self.assertEqual(redact("plain-secret, quo ted, has#hash"), "***, ***, ***")
         self.assertEqual(redact("987654321:" + "b" * 35), "***")
 
     def test_compose_text_fixture_matches_real_template(self):

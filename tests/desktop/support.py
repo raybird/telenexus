@@ -120,7 +120,7 @@ class DesktopCase(unittest.TestCase):
             if call[0] == "compose":
                 name = next((item for item in call[1:] if item in ("stop", "start", "up", "down", "rm", "kill")), None)
             else:
-                name = {"pull": "pull", "run": "backup" if "tar" in call else None}.get(call[0])
+                name = {"pull": "pull", "stop": "stop", "start": "start", "run": "backup" if "tar" in call else None}.get(call[0])
             if name and (not found or found[-1] != name):
                 found.append(name)
         return found

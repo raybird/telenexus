@@ -8,7 +8,7 @@ import json
 import os
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from .shell import OperationError
@@ -81,9 +81,15 @@ class Progress:
     def _save(self) -> None:
         write_private(self._path, json.dumps(self.data, ensure_ascii=False))
 
-    def update(self, **values: str) -> None:
+    def record(self, **values: str) -> None:
+        """一定要寫得進去的內容；寫不進去時拋出 OSError。"""
         self.data.update(values)
         self._save()
+
+    def update(self, **values: str) -> None:
+        """更新顯示。磁碟滿了寫不進去時略過：進度不能反過來中斷操作或恢復服務。"""
+        with suppress(OSError):
+            self.record(**values)
 
     def step(self, key: str) -> None:
         """把目前的步驟標成完成，開始下一個。"""
@@ -92,8 +98,7 @@ class Progress:
                 item["state"] = "done"
             if item["id"] == key:
                 item["state"] = "running"
-        self.data["message"] = ""
-        self._save()
+        self.update(message="")
 
     def finish(self, ok: bool, message: str, detail: str = "") -> None:
         for item in self.data["steps"]:
@@ -113,4 +118,6 @@ def read_progress(deployment: Path) -> dict | None:
     if data["status"] == "running" and not locked:
         data["status"] = "interrupted"
         data["message"] = "操作在完成前中斷，例如電腦重新開機。請先確認服務狀態。"
+        if data.get("restore"):
+            data["message"] += "中斷時正在套用新版本，服務不正常的話，可以在終端機執行畫面上的命令退回。"
     return data

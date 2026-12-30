@@ -109,7 +109,8 @@ services:
       - ${WEB_PUBLISH_ADDR:-127.0.0.1}:${WEB_PORT:-3030}:${WEB_PORT:-3030}
     healthcheck:
       # 401 代表設了 WEB_AUTH_TOKEN 而且服務正在回應，也算正常；健康檢查不帶 token（issue 0034）。
-      test: [ 'CMD', 'node', '-e', "fetch('http://127.0.0.1:'+(process.env.WEB_PORT||3030)+'/api/health').then(r=>process.exit(r.ok||r.status===401?0:1)).catch(()=>process.exit(1))" ]
+      # 關閉 Web Console 時沒有 3030 可查，改查 3041 的工作數量（issue 0035）。
+      test: [ 'CMD', 'node', '-e', "const off=['false','0','no','off'].includes((process.env.WEB_ENABLED||'').trim().toLowerCase());fetch('http://127.0.0.1:'+(off?'3041/activity':(process.env.WEB_PORT||3030)+'/api/health')).then(r=>process.exit(r.ok||r.status===401?0:1)).catch(()=>process.exit(1))" ]
       interval: 30s
       timeout: 5s
       retries: 3

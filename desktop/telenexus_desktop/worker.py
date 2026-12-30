@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import traceback
+from contextlib import suppress
 from pathlib import Path
 
 from .deployment import Deployment
@@ -29,9 +30,8 @@ def _simple(deployment: Deployment, operation: str, progress: Progress) -> str:
     if operation == "stop":
         return "服務已停止，資料都保留著。"
     progress.step("start")
-    deployment.start()
+    services = deployment.start()
     progress.step("health")
-    services = deployment.default_services()
     problems = deployment.wait_ready(services, READY_TIMEOUT)
     if problems:
         raise OperationError(f"服務沒有全部正常：{'；'.join(problems)}。", deployment.recent_logs(services))
@@ -61,7 +61,9 @@ def execute(path: Path, operation: str, target: str | None = None, interrupt_wor
             deployment = Deployment(path)
             if upgrading:
                 Upgrade(deployment, target or "", interrupt_work=interrupt_work, progress=progress).execute()
-                progress.finish(True, f"已升級到 {target}。" + _refresh_app(path))
+                progress.finish(True, f"已升級到 {target}。")
+                with suppress(Exception):  # 升級已經成功，後面的事失敗了也不改變結果
+                    progress.update(message=f"已升級到 {target}。" + _refresh_app(path))
             else:
                 progress.finish(True, _simple(deployment, operation, progress))
             return True
@@ -83,6 +85,7 @@ def _refresh_app(path: Path) -> str:
 
 
 def _terminated(signum, _frame):
+    signal.signal(signum, signal.SIG_IGN)  # 只中斷一次，之後要把服務恢復
     raise OperationError(f"操作被系統要求停止（訊號 {signum}）。")
 
 

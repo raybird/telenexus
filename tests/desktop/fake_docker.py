@@ -5,6 +5,7 @@ compose 設定由部署目錄裡真正的 docker-compose.yml 推得，所以換�
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -41,13 +42,18 @@ def fail_if(name, error="模擬失敗"):
 
 
 def config(directory, files):
-    text = Path(files[0] if files else Path(directory) / "docker-compose.yml").read_text()
+    source = Path(files[0] if files else Path(directory) / "docker-compose.yml")
+    text = source.read_text() if source.exists() else ""
+    if "image:" not in text:
+        done(code=1, error="empty compose file")
     tag = re.search(rf"image: {MAIN}:(\S+)", text)[1]
     volume = lambda key: f"{state['project']}_{key}"
     services = {}
     for name in SERVICES:
         repo = f"{MAIN}-memoria" if name.startswith("memoria") else MAIN
         services[name] = {"image": f"{repo}:{tag}"}
+    if state.get("custom_service"):  # 使用者在 override 加的服務，版本和 TeleNexus 無關
+        services["redis"] = {"image": "redis:7"}
     services["memoria-ui"]["profiles"] = ["memory-ui"]
     services["telenexus"].update(
         environment={"TELEGRAM_TOKEN": "123456789:" + "A" * 35, "WEB_ENABLED": state.get("web_enabled", "true")},
@@ -57,9 +63,14 @@ def config(directory, files):
     return {"name": state["project"], "services": services, "volumes": {k: {"name": volume(k)} for k in VOLUMES}}
 
 
-def up(names, directory, files):
+def up(names, directory, files, recreate=True):
     images = config(directory, files)["services"]
-    for name in names or [n for n in SERVICES if n != "memoria-ui"]:
+    for name in names or [n for n in images if n != "memoria-ui"]:
+        if name not in images:
+            done(code=1, error=f"no such service: {name}")
+        if name in state["boxes"] and not recreate:
+            state["boxes"][name].update(state="running", health="healthy")
+            continue
         state["boxes"][name] = {
             "state": "running",
             "health": state["health_after_up"].get(name, "healthy"),
@@ -68,6 +79,9 @@ def up(names, directory, files):
 
 
 def compose():
+    leaked = [key for key in os.environ if key.startswith("COMPOSE_")]
+    if leaked:
+        done(code=1, error=f"{leaked} 會讓 Compose 操作到別的專案")
     rest, files, directory = args[1:], [], None
     while rest and rest[0].startswith("-"):
         if rest[0] == "-f":
@@ -83,16 +97,10 @@ def compose():
     fail_if(command)
     if command == "config":
         done(json.dumps(config(directory, files)))
-    if command == "stop":
-        for name in rest:
-            state["boxes"][name]["state"] = "exited"
-        done()
-    if command == "start":
-        for name in rest:
-            state["boxes"][name].update(state="running", health="healthy")
-        done()
     if command == "up":
-        up([item for item in rest if not item.startswith("-")], directory, files)
+        up([item for item in rest if not item.startswith("-")], directory, files, "--no-recreate" not in rest)
+        done()
+    if command == "ps":
         done()
     if command == "exec":
         service, script = rest[1], rest[-1]
@@ -112,8 +120,8 @@ def run_tool():
     fail_if(tool)
     for index, item in enumerate(rest):
         if item == "-v":
-            source, target, mode = rest[index + 1].split(":")
-            assert mode == "ro", "備份只能讀取來源"
+            source, target, *mode = rest[index + 1].split(":")
+            assert mode == ["ro"] or tool == "sh", "備份只能讀取來源"
             mounts[target] = source if source.startswith("/") else str(HERE / "volumes" / source)
     inner = rest[rest.index("--entrypoint") + 3 :]
     if tool == "du":
@@ -128,6 +136,9 @@ def run_tool():
             if target != "/from":
                 (Path(stage) / Path(target).name).symlink_to(source)
         STATE.write_text(json.dumps(state))
+        if tool == "sh":  # restore.sh 寫回 volume
+            assert all(box["state"] != "running" for box in state["boxes"].values()), "服務還在執行就改寫 volume"
+            sys.exit(subprocess.run(["sh", "-c", inner[-1].replace("/to", f"'{mounts['/to']}'")]).returncode)
         follow = [] if "/from" in mounts else ["-h"]
         made = subprocess.run(["tar", *follow, *[root if item == "/from" else item for item in inner]]).returncode
         # 真的 tar 讀不到某個檔案時會略過它、繼續打包，最後以結束碼 2 結束：檔案讀得出來，但少了內容
@@ -144,8 +155,17 @@ if command == "version":
     done("28\n")
 if command == "info":
     done(str(HERE) + "\n")
+if command in ("stop", "start"):
+    for name in args[1:]:
+        if name.startswith("-") or (command == "stop" and state.get("ignore_stop")):
+            continue
+        state["boxes"][name]["state"] = "exited" if command == "stop" else "running"
+        if command == "start":
+            state["boxes"][name]["health"] = "healthy"
+    done()
 if command == "ps":
-    done("\n".join(state["boxes"]) + "\n")
+    all_boxes = any(item.startswith("-") and "a" in item for item in args[1:2])
+    done("".join(f"{name}\n" for name, box in state["boxes"].items() if all_boxes or box["state"] == "running"))
 if command == "inspect":
     done(json.dumps([
         {
@@ -155,7 +175,7 @@ if command == "inspect":
                 "com.docker.compose.service": name,
                 "com.docker.compose.project.working_dir": state["working_dir"]}},
             "Mounts": [{"Type": "volume", "Destination": target, "Name": f"{state.get('mounted_project', state['project'])}_{key}"}
-                       for target, key in SERVICES[name].items()],
+                       for target, key in SERVICES.get(name, {}).items()],
         }
         for name, box in state["boxes"].items() if name in args[1:]
     ]))

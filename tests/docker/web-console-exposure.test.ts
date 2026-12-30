@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import yaml from 'js-yaml';
 import { withWebServer } from '../web/helpers/web-server.js';
 import {
@@ -11,6 +13,7 @@ import {
   parseAllowedHosts,
   resolvePublishAddress
 } from '../../src/web/request-guard.js';
+import { startActivityServer } from '../../src/services/activity-server.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 type Compose = {
@@ -65,10 +68,10 @@ for (const file of ['docker-compose.yml', 'docker-compose.release.yml']) {
       .replaceAll(/!(reset|override)\b/g, '');
     const { services } = yaml.load(source) as Health;
     const [, command = '', ...args] = services.telenexus?.healthcheck?.test ?? [];
-    const run = (port: number) =>
+    const run = (port: number, extra: NodeJS.ProcessEnv = {}) =>
       new Promise<number | null>((resolve) => {
         // 連接埠和容器裡一樣從 WEB_PORT 取得（issue 0035 SCN-002）
-        const env = { ...process.env, WEB_PORT: String(port) };
+        const env = { ...process.env, WEB_PORT: String(port), ...extra };
         spawn(command, args, { stdio: 'ignore', env }).on('close', resolve);
       });
     let used = 0;
@@ -78,5 +81,18 @@ for (const file of ['docker-compose.yml', 'docker-compose.release.yml']) {
     });
     await withWebServer({}, async ({ port }) => assert.equal(await run(port), 0));
     assert.equal(await run(used), 1);
+
+    // 關閉 Web Console 的部署沒有 3030 可查，改查 3041，否則升級永遠等不到健康（issue 0035）
+    const activity = startActivityServer(() => ({ running: 0, pending: 0 }), 0);
+    await once(activity, 'listening');
+    const { port } = activity.address() as AddressInfo;
+    args.push(args.pop()!.replace('3041/', `${port}/`));
+    for (const off of ['false', '0', 'No', ' off ']) {
+      assert.equal(await run(used, { WEB_ENABLED: off }), 0, off);
+    }
+    assert.equal(await run(used, { WEB_ENABLED: 'true' }), 1);
+    activity.close();
+    await once(activity, 'close');
+    assert.equal(await run(used, { WEB_ENABLED: 'false' }), 1);
   });
 }

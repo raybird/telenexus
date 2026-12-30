@@ -39,6 +39,8 @@ def run(args: list[str], *, cwd: Path | None = None, timeout: float = 60) -> str
         )  # fmt: skip
     except FileNotFoundError as error:
         raise OperationError(f"找不到命令 {args[0]}。") from error
+    except OSError as error:
+        raise OperationError(f"無法執行命令 {args[0]}。", str(error)) from error
     except subprocess.TimeoutExpired as error:
         raise OperationError(f"命令超過 {timeout:.0f} 秒沒有完成：{' '.join(args[:3])}") from error
     if done.returncode != 0:
@@ -61,10 +63,9 @@ def parse_env_file(path: Path) -> dict[str, str]:
         match = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$", line)
         if not match:
             continue
-        value = match[2]
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        values[match[1]] = value
+        # 和 Compose 相同：引號外、前面有空白的 # 之後是註解
+        quoted = re.match(r"""(['"])(.*?)\1\s*(?:#.*)?$""", match[2])
+        values[match[1]] = quoted[2] if quoted else re.sub(r"(^|\s+)#.*$", "", match[2])
     return values
 
 

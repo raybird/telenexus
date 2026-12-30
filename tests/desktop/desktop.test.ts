@@ -13,6 +13,7 @@ const SUITES = [
   'test_upgrade.SuccessTest',
   'test_upgrade.FailureBeforeInstallTest',
   'test_upgrade.FailureAfterInstallTest',
+  'test_upgrade.RestoreTest',
   'test_upgrade.WorkTest'
 ];
 
