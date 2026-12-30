@@ -2,6 +2,30 @@
 
 > 更早的版本歷史見 [GitHub Releases](https://github.com/raybird/telenexus/releases) 與 git log。
 
+## 2.45.0 — 2026-12-30
+
+### Web Console 改版（#34）
+
+- 分成聊天、排程、模型、記憶、狀態五頁，支援深色與淺色，視窗縮小時也能使用。
+- 聊天可以停止正在產生的回覆，只停那一則，不影響排隊中的排程。側欄的「最近對話」改成「跳到日期」。
+- 排程可以在網頁新增、修改、刪除，儲存前會顯示接下來的執行時間。
+- 新增模型頁：查看目前模型與來源、搜尋可用模型、套用、改回預設。
+- runner 還沒有執行紀錄時顯示「還沒有紀錄」，不再誤報成功率 0%。
+- 使用者停止的回覆不再算成 AI 執行失敗；audit 以 `reason: caller-disconnected` 標示。呼叫端逾時同樣不計入，仍有錯誤紀錄與通知。
+
+### 存取範圍改變
+
+- Web Console 預設只有執行 TeleNexus 的那台電腦連得到。以前預設綁所有網路介面。
+- API 會檢查請求來自哪個網址與主機名稱，擋下其他網站對 Web Console 的請求。
+- 設了 `WEB_AUTH_TOKEN` 時，Docker 健康檢查不再誤判為不健康。
+
+### 升級注意
+
+- 要從手機或其他電腦開啟 Web Console：在 `.env` 設定 `WEB_PUBLISH_ADDR=0.0.0.0` 與 `WEB_AUTH_TOKEN`，再執行 `docker compose up -d`，並在那台裝置的「設定」填入 token。
+- 經反向代理使用時必須設 `WEB_AUTH_TOKEN`。`WEB_TRUST_PRIVATE_NETWORK=true` 不再讓代理轉送的請求免 token，只有從內網直接連入的才可以。
+- 在內網以自訂主機名稱（例如 `nexus.lan`）直接開啟而且不帶 token 時，把主機名稱加進 `WEB_ALLOWED_HOSTS`。設定說明見 `docs/configuration-reference.md`。
+- Telegram Bot、排程與記憶資料不受影響，不需要轉換資料。
+
 ## 2.44.0 — 2026-12-30
 
 ### memoria 映像升級到 Memoria 3.2.0
