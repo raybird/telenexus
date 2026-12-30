@@ -2,6 +2,25 @@
 
 > 更早的版本歷史見 [GitHub Releases](https://github.com/raybird/telenexus/releases) 與 git log。
 
+## 2.44.0 — 2026-12-30
+
+### memoria 映像升級到 Memoria 3.2.0
+
+- telenexus-memoria 映像內的 Memoria 從 2.0.0 升到 3.2.0。
+- 映像設定 `MEMORIA_HOST=0.0.0.0`。Memoria 3.0.0 起 `serve` 預設只聽 `127.0.0.1`，沒設的話 telenexus 會從另一個容器連不上，而容器內的健康檢查仍是 healthy。設在映像裡，沿用舊 compose 檔的部署也有效。
+- 已被取代的記憶不再占用召回名額（Memoria 3.1.1）。
+- 語意索引的 `@huggingface/transformers` 從 4.2.0 升到 4.3.2，並帶入上游的相依套件安全修正。同一段文字的向量略有不同，距離上限維持 0.145，少數剛好在門檻邊緣的召回結果可能和以前不同。量測見 `docs/memoria-semantic-rollout.md`。
+
+### 升級注意
+
+- 升級前先備份 volume `<專案名>_memoria_data`。第一次啟動會自動替 `recall_telemetry` 加兩個欄位；升級後的資料實測可以退回 v2.43.0 的 memoria 映像繼續讀寫。
+- 既有的向量庫 `vectors.db` 不必重建。
+- 自己寫程式直接呼叫 Memoria HTTP API 的話，POST 要帶 `Content-Type: application/json`，而且不能帶 `Origin` 標頭，否則會被拒絕。
+- memoria 映像約大 0.1 GB（1.27 GB 變 1.37 GB）。主映像的功能沒有變動。
+- 驗證：
+  - build、1025 項測試與 lint 通過。
+  - 新映像接上正式資料的副本，由 telenexus 的 client 跨容器寫入、索引、召回與回報效用都正常。只改版本、沒設 `MEMORIA_HOST` 的對照組映像，跨容器連線確實失敗。
+
 ## 2.43.0 — 2026-12-09
 
 ### memoria 映像升級到 Memoria 2.0.0（#33）
