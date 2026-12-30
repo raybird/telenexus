@@ -1,9 +1,11 @@
 """issue 0035 SCN-002～006、009：狀態、啟停、工作判斷、更新查詢與操作鎖。"""
 
+import fcntl
 import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
@@ -161,6 +163,14 @@ class LockTest(DesktopCase):
             self.assertEqual(progress.read_progress(self.path), before)
         self.assertEqual(self.actions(), [])
         self.assertEqual(progress.read_progress(self.path)["status"], "interrupted")
+
+    def test_progress_polling_never_blocks_an_operation(self):
+        """視窗查詢進度時會短暫占用鎖，不能讓操作誤以為有另一個操作。"""
+        with (progress.state_dir(self.path) / "lock").open("a") as file:
+            fcntl.flock(file, fcntl.LOCK_SH)
+            threading.Timer(0.2, lambda: fcntl.flock(file, fcntl.LOCK_UN)).start()
+            with progress.operation_lock(self.path):
+                pass
 
     def test_worker_survives_its_parent(self):
         """視窗開啟操作後就結束，操作照樣做完。"""

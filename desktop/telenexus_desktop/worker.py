@@ -78,7 +78,7 @@ def _refresh_app(path: Path) -> str:
     installed = Path(__file__).resolve().parent.parent
     if not script.is_file() or installed.is_relative_to(path.resolve()):
         return ""
-    done = subprocess.run(["bash", str(script)], stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=60)
+    done = subprocess.run(["bash", str(script), str(path)], stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=60)
     return "重新開啟這個視窗後會使用新版的控制程式。" if done.returncode == 0 else ""
 
 

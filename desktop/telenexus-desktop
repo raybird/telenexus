@@ -1,0 +1,8 @@
+#!/usr/bin/python3
+"""TeleNexus 桌面控制程式的進入點。"""
+
+import sys
+
+from telenexus_desktop.app import main
+
+sys.exit(main())

@@ -84,6 +84,7 @@ jobs:
           cp LICENSE dist/telenexus-docker/LICENSE
           cp -R skills dist/telenexus-docker/skills
           cp scripts/install.sh dist/telenexus-docker/scripts/install.sh
+          cp -R desktop dist/telenexus-docker/desktop
           cd dist
           tar -czf "telenexus-docker-${VERSION}.tar.gz" telenexus-docker
           rm -rf telenexus-docker

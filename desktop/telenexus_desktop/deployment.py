@@ -124,8 +124,8 @@ class Deployment:
 
     # --- 前置檢查 ---------------------------------------------------------
 
-    def check(self) -> None:
-        """確認目錄是 TeleNexus 部署、Docker 可用，而且同名專案的容器屬於這個目錄。"""
+    def check_directory(self) -> None:
+        """確認目錄是用安裝程式建立的 TeleNexus 部署；不需要 Docker。"""
         compose = self.path / COMPOSE_FILE
         if not compose.is_file():
             raise Problem(
@@ -138,6 +138,10 @@ class Deployment:
                 "not-telenexus", f"這個資料夾不是用安裝程式建立的 TeleNexus 部署：{self.path}",
                 "請在部署資料夾執行 bash desktop/install.sh。從原始碼建置的版本不能用這個程式管理。",
             )  # fmt: skip
+
+    def check(self) -> None:
+        """確認目錄正確、Docker 可用，而且同名專案的容器屬於這個目錄。"""
+        self.check_directory()
         try:
             run(["docker", "version", "--format", "{{.Server.Version}}"], timeout=15)
             run(["docker", "compose", "version"], timeout=15)

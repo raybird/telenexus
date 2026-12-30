@@ -29,10 +29,16 @@ def state_dir(deployment: Path) -> Path:
 def operation_lock(deployment: Path):
     """操作期間持有；程序不論怎麼結束，系統都會自動釋放。"""
     with (state_dir(deployment) / "lock").open("w") as file:
-        try:
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise OperationError("另一個操作正在進行，請等它完成。") from error
+        give_up = time.monotonic() + 1
+        while True:
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as error:
+                # 視窗查詢進度時（is_locked）也會短暫占用，所以不能一次就放棄
+                if time.monotonic() > give_up:
+                    raise OperationError("另一個操作正在進行，請等它完成。") from error
+                time.sleep(0.05)
         yield
 
 
