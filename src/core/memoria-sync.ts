@@ -19,10 +19,16 @@ export type MemoriaSyncTurn = {
 
 type MemoriaSyncMode = 'on' | 'off' | 'auto';
 
+const REACHABILITY_POLL_MS = 30_000;
+/** 比預設的 1.5 秒寬鬆：Memoria 建索引時 CPU 受限，回應變慢不等於連不到。 */
+const REACHABILITY_TIMEOUT_MS = 5_000;
+
 type MemoriaSyncOptions = {
   projectDir?: string;
   mode?: MemoriaSyncMode;
   timeoutMs?: number;
+  /** 多久確認一次 Memoria 是否可達；測試用來縮短等待。 */
+  reachabilityPollMs?: number;
   onStatusChange?: (status: MemoriaSyncStatus) => void;
 };
 
@@ -305,7 +311,12 @@ export class MemoriaSyncBridge {
       }
       console.log(`[MemoriaSync] Enabled. endpoint=${this.endpoint}`);
       // 背景探測 endpoint 可達性(僅供觀測;不可達不停用,交由 queue 重試)。
+      // 啟動時 Memoria 常常還沒就緒，只探測一次會讓狀態停在「連不到」直到下一次同步。
       void this.refreshEndpointReachable();
+      setInterval(
+        () => void this.refreshEndpointReachable(),
+        options.reachabilityPollMs ?? REACHABILITY_POLL_MS
+      ).unref();
       if (this.hookQueueEnabled) {
         this.startHookQueuePolling();
       } else {
@@ -318,7 +329,10 @@ export class MemoriaSyncBridge {
   }
 
   private async refreshEndpointReachable(): Promise<void> {
-    const reachable = await pingMemoriaEndpoint({ endpoint: this.endpoint });
+    const reachable = await pingMemoriaEndpoint({
+      endpoint: this.endpoint,
+      timeoutMs: REACHABILITY_TIMEOUT_MS
+    });
     if (reachable !== this.endpointReachable) {
       this.endpointReachable = reachable;
       this.notifyStatusChange();

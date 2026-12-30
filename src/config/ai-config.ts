@@ -4,6 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import yaml from 'js-yaml';
+import { loadAiConfig } from '../core/config-loader.js';
 import { recordRuntimeIssue } from '../utils/errors.js';
 
 export type ChatPromptConfig = {
@@ -147,7 +148,8 @@ export function loadProviderStatus(): { provider: string; model: string; timezon
     const parsed = loadAiConfigRaw();
 
     const provider = typeof parsed?.provider === 'string' ? parsed.provider : 'opencode';
-    const model = typeof parsed?.model === 'string' ? parsed.model : 'default';
+    // 和實際執行用同一套合併規則，否則套用 override 後狀態頁與釘選訊息會顯示錯的模型
+    const model = loadAiConfig().model ?? 'default';
     const timezone = process.env.TZ || 'Asia/Taipei';
     return { provider, model, timezone };
   } catch {

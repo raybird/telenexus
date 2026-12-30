@@ -7,6 +7,7 @@ import yaml from 'js-yaml';
 import {
   DEFAULT_CHAT_PROMPT_CONFIG,
   loadChatPromptConfig,
+  loadProviderStatus,
   warnIfRetiredMemoryPolicyLines
 } from '../src/config/ai-config.js';
 import { buildChatPrompt } from '../src/prompt/builder.js';
@@ -17,6 +18,7 @@ function withTempCwd<T>(files: Record<string, string>, fn: () => T): T {
 
   try {
     for (const [name, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(tempDir, name)), { recursive: true });
       fs.writeFileSync(path.join(tempDir, name), content, 'utf8');
     }
     process.chdir(tempDir);
@@ -127,4 +129,16 @@ test('issue 0022 SCN-010 出貨的 ai-config.example.yaml 不點名 MCP Memory �
   const lines = example.chat_prompt?.memory_policy_lines ?? [];
   assert.ok(lines.every((line) => !MCP_TOOL_PATTERN.test(line)));
   assert.deepEqual(lines, DEFAULT_CHAT_PROMPT_CONFIG.memoryPolicyLines);
+});
+
+test('loadProviderStatus 回報實際使用的模型，包含 data/ai-config.override.yaml', () => {
+  const base = { 'ai-config.yaml': 'provider: opencode\nmodel: mock/base\n' };
+  const override = { 'data/ai-config.override.yaml': 'model: mock/override\n' };
+  const model = (files: Record<string, string>) =>
+    withTempCwd(files, () => loadProviderStatus().model);
+
+  assert.equal(model({ ...base, ...override }), 'mock/override');
+  assert.equal(model(base), 'mock/base');
+  assert.equal(model(override), 'mock/override');
+  assert.equal(model({}), 'default');
 });

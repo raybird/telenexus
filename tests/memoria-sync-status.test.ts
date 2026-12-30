@@ -128,3 +128,41 @@ test('MemoriaSyncBridge POSTs to /v1/remember and notifies status change after s
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 });
+
+test('MemoriaSyncBridge 啟動時服務還沒就緒，之後會自己更正可達狀態；服務停掉也會反映', async () => {
+  await withTempProject(async (projectDir) => {
+    // 健康檢查回 503 代表容器在、服務還沒就緒
+    let healthy = false;
+    const server = http.createServer((_req, res) => {
+      res.writeHead(healthy ? 200 : 503);
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    process.env.MEMORIA_ENDPOINT = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const changes: boolean[] = [];
+    const bridge = new MemoriaSyncBridge({
+      projectDir,
+      mode: 'on',
+      reachabilityPollMs: 20,
+      onStatusChange: (status) => changes.push(status.endpointReachable)
+    });
+    const waitFor = async (reachable: boolean) => {
+      for (let i = 0; i < 100 && bridge.getStatus().endpointReachable !== reachable; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.equal(bridge.getStatus().endpointReachable, reachable);
+    };
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(bridge.getStatus().endpointReachable, false);
+    healthy = true;
+    await waitFor(true);
+    healthy = false;
+    await waitFor(false);
+    assert.deepEqual(changes, [true, false], '狀態沒變時不重複通知');
+
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+});
