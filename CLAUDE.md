@@ -33,6 +33,11 @@ bash scripts/install.sh --dry-run            # Preview install of latest release
 bash scripts/install.sh --upgrade            # Upgrade deployment in current dir
 npm run test:installer                       # Static checks for install.sh
 
+# Linux desktop control app (issue 0035; host-side, needs GTK 4 + libadwaita, use the system Python)
+bash desktop/install.sh [deployment dir]     # Install the icon; --remove to uninstall (run from a deployment, not this checkout)
+xvfb-run -a dbus-run-session -- /usr/bin/python3 -B -m unittest discover -s tests/desktop -p test_window.py   # Drive the real window against a fake docker
+/usr/bin/python3 -B tests/desktop/real_docker.py <old tag> <new tag> ~/.cache   # Upgrade, fail and restore in an isolated Compose project
+
 # Memory tooling (require `npm run build` first — these run dist/*)
 npm run memory:health              # Memory health report
 npm run memory:cli -- search "..." # Search / forget / inspect memory
@@ -122,6 +127,8 @@ Chat traffic routing is controlled by `CHAT_USE_RUNNER_PERCENT` (0-100) with per
 | `src/connectors/telegram.ts`                 | Telegraf-based connector implementing `Connector` interface                                                                                                                                                             |
 | `src/web/server.ts`                          | Built-in Web Console (HTTP, default port 3030; Compose publishes it on `WEB_PUBLISH_ADDR`, default `127.0.0.1`). Vanilla JS frontend in `src/web/public/`, no build step |
 | `src/web/request-guard.ts`                   | issue 0034：`/api/*` 的存取檢查。有效 token 直接放行；否則內網信任只看 socket 來源、帶代理轉送標頭就不算內網，再核對主機名稱（localhost、IP、`WEB_ALLOWED_HOSTS`）與請求出處。新增 `/api/*` 路由不必自己檢查，但要放在這道檢查之後 |
+| `src/services/activity-server.ts`            | issue 0035：容器內 `127.0.0.1:3041/activity` 只回報執行中與排隊中的工作數，桌面控制程式在停止或升級前以 `docker compose exec` 讀取；和 Web Console 分開，`WEB_ENABLED=false` 時也有 |
+| `desktop/`                                   | issue 0035：Linux 桌面控制程式，在主機上執行，隨 bundle 發布。操作核心只用 Python 標準函式庫（`deployment.py`、`upgrade.py`、`worker.py`），`app.py` 才用 GTK。操作在獨立程序執行並持有檔案鎖，視窗只讀進度檔。不可執行 `down`、`rm`、`prune`。測試：`tests/desktop/`，以假的 `docker` 跟著 `npm test` 執行；視窗測試 `test_window.py` 與真實 Docker 測試 `real_docker.py` 手動執行 |
 | `src/core/turn-control.ts`                   | issue 0034：呼叫端停止單一聊天回合（`raw.stopSignal`）與得知失敗原因（`raw.onTurnProblem`）。和 `/abort` 的 `executionQueue.cancel()` 不同：後者會清掉同一位使用者正在執行的排程。使用者停止不記 runtime issue |
 | `src/types/index.ts`                         | Shared interfaces: `UnifiedMessage`, `Connector`, `UserProfile`                                                                                                                                                         |
 

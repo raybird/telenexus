@@ -10,14 +10,14 @@ TeleNexus 提供兩種安裝方式：**一鍵安裝**（下載預建映像，推
   - `ghcr.io/raybird/telenexus`（主服務、agent-runner、tunnel-manager 共用）
   - `ghcr.io/raybird/telenexus-memoria`（記憶服務）
 - Release 同時附上 `telenexus-docker-<版本>.tar.gz` **部署 bundle**，內含：
-  `docker-compose.yml`（映像已釘版）、`.env.example`、`ai-config.example.yaml`、`bot/AGENTS.md`、`skills/`、`scripts/install.sh`
+  `docker-compose.yml`（映像已釘版）、`.env.example`、`ai-config.example.yaml`、`bot/AGENTS.md`、`skills/`、`scripts/install.sh`、`desktop/`（[桌面控制程式](#桌面控制程式linux)）
 - `install.sh` 把 bundle 解到當前目錄並初始化使用者狀態；啟動只需 `docker compose pull`，**本機不需要 Node.js、不需要建置**
 
 ### 檔案所有權劃分
 
 | 類別 | 檔案 | 升級時 |
 |---|---|---|
-| 部署檔（release 擁有） | `docker-compose.yml`、`skills/`、`bot/AGENTS.md`、`*.example*` | 隨 bundle 覆蓋更新；`skills/` 整個換掉 |
+| 部署檔（release 擁有） | `docker-compose.yml`、`skills/`、`bot/AGENTS.md`、`desktop/`、`*.example*` | 隨 bundle 覆蓋更新；`skills/` 整個換掉 |
 | 使用者狀態（永不觸碰） | `.env`、`ai-config.yaml`、`data/`、`workspace/`、named volumes | 完整保留 |
 
 ## 安裝
@@ -42,6 +42,31 @@ docker compose exec telenexus opencode auth login
 # 4. 健康檢查
 curl -sf -o /dev/null http://localhost:3030/ && echo OK
 ```
+
+## 桌面控制程式（Linux）
+
+在 GNOME 桌面用視窗查看服務狀態、啟動、停止、重新啟動、備份後升級，以及開啟 Web Console。以 Ubuntu 26.04 驗收，需要 libadwaita 1.6 以上（Ubuntu 24.10、Debian 13 起）。
+
+在部署目錄執行，不需要 `sudo`：
+
+```bash
+bash desktop/install.sh            # 安裝或更新圖示
+bash desktop/install.sh --remove   # 移除；服務、資料與備份都不會動
+```
+
+完成後從應用程式選單開啟「TeleNexus」。缺少套件時會顯示要安裝的命令。部署目錄移動過的話，到新的位置再執行一次。從原始碼建置的版本不能用它管理。
+
+**停止、重新啟動或升級前**會先查有沒有聊天或排程正在執行。有的話先提醒，預設是取消；繼續的話那些工作會中斷，不會自動重跑。舊版服務沒有提供這項資訊，會顯示無法判斷。
+
+**升級的步驟**：下載新版本、停止服務、備份、檢查備份可以讀取、套用新版本、確認每個服務都健康且版本正確。
+
+- 備份放在 `backups/<時間>-<原版本>-to-<新版本>/`，只有目前使用者可以讀取，內容是部署檔、`.env`、`ai-config.yaml`、`data/`，以及 Memoria 與 OpenCode 的 volume。`workspace/` 不會更動，所以不在備份裡。
+- 備份含有 token 與登入資料，不要分享。同一個資料夾的 `upgrade.log` 已遮蔽 token。
+- 舊備份不會自動刪除，需要空間時自行清理。
+- 套用新版本之前失敗，會恢復成升級前的狀態。套用之後失敗**不會自動退回**，畫面會顯示退回的命令 `bash <備份資料夾>/restore.sh`。它會先停止服務，再還原設定與資料；升級之後新增的對話與記憶會一起退回，當時的 `data/` 會改名保留在部署目錄。
+- 升級途中可以關閉視窗，升級會在背景做完。請不要關機或登出。
+
+升級成功後，桌面程式也會更新到同一版，重新開啟視窗後生效。
 
 ## Memoria 本機記憶 UI
 
@@ -233,6 +258,7 @@ bash scripts/install.sh --upgrade --version v2.21.0 --dry-run
 
 ## 疑難排解
 
+- **桌面控制程式顯示沒有 Docker 權限**：執行 `sudo usermod -aG docker $USER`，登出後再登入
 - **其他裝置連不到 Web Console**：預設只開放本機，見[升級一節](#web-console-預設只開放本機issue-0034)
 - **`docker compose pull` 出現 denied**：GHCR package 需為 public；或 `docker login ghcr.io` 後再試
 - **容器啟動即退出，log 出現權限錯誤**：確認 `.env` 的 `PUID`/`PGID` 與部署目錄擁有者一致；歷史部署若曾以 root 寫入 `data/`、`workspace/`，entrypoint 會自動修正頂層目錄，深層殘留可 `sudo chown -R $(id -u):$(id -g) data workspace`

@@ -144,13 +144,13 @@ class WindowTest(DesktopCase):
     def test_stop_without_work_needs_no_confirmation(self):
         self.open()
         self.press("停止")
-        self.until(lambda: self.sees("停止服務完成"))
-        self.assertEqual(self.launches, [("stop", None, False)])
-        self.press("完成")
+        self.until(lambda: self.window.stack.get_visible_child_name() == "operation")
         self.until(lambda: self.window.stack.get_visible_child_name() == "main")
+        self.assertEqual(self.launches, [("stop", None, False)])
+        self.assertTrue(self.sees("資料都保留著"))
         self.assertTrue(self.sees("服務已停止"), "離開進度後不能先顯示操作前的舊狀態")
         self.press("啟動")
-        self.until(lambda: self.sees("啟動服務完成"))
+        self.until(lambda: self.sees("服務正常執行中"))
         self.assertEqual(self.running(), sorted(SERVICES))
 
     def test_work_or_unknown_asks_first_and_cancel_is_default(self):
@@ -170,7 +170,7 @@ class WindowTest(DesktopCase):
         self.press("停止")
         self.dialog()
         self.press("仍要停止")
-        self.until(lambda: self.sees("停止服務完成"))
+        self.until(lambda: self.sees("服務已停止"))
         self.assertEqual(self.launches, [("stop", None, True)])
 
     def offer(self):
@@ -213,6 +213,18 @@ class WindowTest(DesktopCase):
         self.until(lambda: self.sees("升級失敗"))
         self.assertTrue(self.sees("restore.sh") and self.sees("長期記憶：異常"))
         self.shot("11-升級失敗")
+
+    def test_failed_start_stays_until_acknowledged(self):
+        for name in SERVICES:
+            self.set_box(name, state="exited")
+        self.set_state(fail={"up": "port is already allocated"})
+        self.open()
+        self.press("啟動")
+        self.until(lambda: self.sees("啟動服務失敗"))
+        self.assertTrue(self.window.op_detail.get_visible())
+        self.assertIn("port is already allocated", self.window.op_detail_text.get_label())
+        self.press("完成")
+        self.until(lambda: self.sees("服務已停止"))
 
     def test_latest_version_and_offline(self):
         self.open()

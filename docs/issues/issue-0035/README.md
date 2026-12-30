@@ -13,18 +13,19 @@ GitHub：https://github.com/raybird/telenexus/issues/35
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
 | GitHub issue #35 | `gh issue view 35 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-30 |
-| 相依的 GitHub issue #34 | `gh issue view 34 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-30 |
+| 相依的 GitHub issue #34 | `gh issue view 34 --repo raybird/telenexus --json state -q .state` | CLOSED | 2026-12-30 |
 
 ## 文件清單
 
 - [implementation-plan.md](./implementation-plan.md)
+- [evidence/verification.md](./evidence/verification.md)
 
 ## 涉及檔案
 
 ```text
 desktop/                      # 新增：控制程式、圖示、安裝與移除命令
-src/web/server.ts、src/runner.ts # 可改：提供是否有工作執行中
-scripts/install.sh            # 沿用；只在 bundle 需要時做最小修改
+src/services/activity-server.ts # 新增：容器內回報工作數量；src/runner.ts 的 /health 加上執行中數量
+scripts/install.sh            # 沿用，沒有修改
 .github/workflows/release.yml # 可改：把 desktop/ 放進 bundle
 docker-compose*.yml           # 可改：健康檢查依 WEB_PORT，兩份同步
 ```
@@ -138,9 +139,10 @@ Feature: 在 Linux 桌面啟停、升級並開啟 TeleNexus
 |---|---|
 | 2026-12-30 | 建立，驗收條件待核准 |
 | 2026-12-30 | 核准 SCN-001～009 |
+| 2026-12-30 | 實作步驟 1～5 與文件，待獨立審查 |
 
 ---
 **建立日期**: 2026-12-30  
 **分級**: Medium  
 **風險**: High  
-**狀態**: 待實作
+**狀態**: 審查中

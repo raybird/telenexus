@@ -294,7 +294,13 @@ class Window(Adw.ApplicationWindow):
             if data["status"] != "running":
                 process.poll()  # 收掉已經結束的子程序
                 self.launched = None
-        if data and (data["status"] == "running" or not self._is_seen(data)):
+        if data and data["status"] == "succeeded" and data["operation"] != "upgrade":
+            # 啟停成功看主畫面的狀態就夠了；失敗與升級的結果才需要停下來看
+            if self.operating:
+                self._mark_seen(data)
+                self._leave_operation()
+                self.toast(data["message"])
+        elif data and (data["status"] == "running" or not self._is_seen(data)):
             self._show_operation(data)
         elif self.operating and not self.launched:
             self._leave_operation()
@@ -343,8 +349,11 @@ class Window(Adw.ApplicationWindow):
             )  # fmt: skip
         return row
 
+    def _mark_seen(self, data: dict) -> None:
+        self._seen_file().write_text(str(data["started"]))
+
     def _on_operation_seen(self, _button) -> None:
-        self._seen_file().write_text(str(self.shown_operation["started"]))
+        self._mark_seen(self.shown_operation)
         self._leave_operation()
 
     def _leave_operation(self) -> None:

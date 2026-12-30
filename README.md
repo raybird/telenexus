@@ -68,7 +68,13 @@ docker compose exec telenexus opencode auth login
 curl -fsSL https://raw.githubusercontent.com/raybird/telenexus/main/scripts/install.sh | bash -s -- --upgrade
 ```
 
-詳細說明（指定版本、回滾、離線重跑）見 [docs/installation.md](docs/installation.md)。
+Linux 桌面可以安裝控制程式，用視窗查看狀態、啟停、備份後升級與開啟 Web Console（在部署目錄執行）：
+
+```bash
+bash desktop/install.sh
+```
+
+詳細說明（指定版本、回滾、離線重跑、桌面控制程式）見 [docs/installation.md](docs/installation.md)。
 
 ---
 

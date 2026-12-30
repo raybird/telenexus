@@ -261,6 +261,16 @@ Web Console 的頁面與 `/api/*` 不在這個伺服器上，所以 `WEB_AUTH_TO
 - **沒有設 token 時，同一台電腦上的所有程式與帳號都能操作**。多人共用的主機請設 `WEB_AUTH_TOKEN`。
 - 頁面以 CSP 限制只能載入自己的檔案，並禁止被其他網站嵌入。
 
+### 桌面控制程式（issue 0035）
+
+2026-12-30：控制程式在主機上以登入桌面的使用者執行，不開連接埠，也不把 Docker socket 掛進容器。
+
+- **權限來自 Docker**：能使用 Docker 的帳號本來就等同主機的 root，控制程式沒有增加權限。
+- **只操作安裝時指定的部署**：每次操作前核對 `docker-compose.yml` 使用 TeleNexus 映像，而且同名專案的容器屬於這個目錄。不執行會移除容器、volume 或映像的命令。
+- **工作查詢不對外**：telenexus 的 `3041` 只聽容器自己的 `127.0.0.1`，只回報數量，由 `docker compose exec` 讀取。
+- **升級會執行 GitHub Release 裡的 `install.sh`**，信任範圍和文件裡的 `curl … | bash` 升級相同；經 HTTPS 下載，沒有另外驗證簽章。
+- **備份是未加密的完整資料**，包含 `.env` 與 OpenCode 登入資料，目錄 0700、檔案 0600。紀錄、進度檔與畫面會遮蔽 `.env` 裡的密碼類設定與 Telegram token。
+
 ### dev/prod 模式說明
 
 - 開發模式以 `npm run docker:dev` 啟動：在 `docker-compose.yml` 上疊 `docker-compose.dev.yml`，把 `telenexus`/`agent-runner` 切到 Dockerfile 的 `dev` stage（`npm run dev` + tsx watch + 唯讀掛載 `./src`）。只用 `docker-compose.yml` 就是 production 路徑。

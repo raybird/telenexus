@@ -86,6 +86,15 @@ class InstallTest(unittest.TestCase):
         parsed = subprocess.run(["/usr/bin/python3", "-W", "ignore", "-c", code, launcher], capture_output=True, text=True, check=True)
         self.assertEqual(parsed.stdout.strip(), str(self.home / ".local/share/telenexus-desktop/telenexus-desktop"))
 
+        # 應用程式選單的來源：GNOME 以 Gio.AppInfo 列出圖示
+        listing = "from gi.repository import Gio; print(sum(a.get_id() == '%s.desktop' and a.should_show() for a in Gio.AppInfo.get_all()))"
+        shown = subprocess.run(
+            ["/usr/bin/python3", "-W", "ignore", "-c", listing % APP_ID],
+            env={"HOME": str(self.home), "PATH": "/usr/bin:/bin", "XDG_CURRENT_DESKTOP": "GNOME"},
+            capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        self.assertEqual(shown.stdout.strip(), "1")
+
         # 部署移走之後仍可以從安裝的位置移除，部署本身不動
         before = sorted(path.name for path in self.deployment.iterdir())
         removed = self.run_script("--remove", script=self.home / ".local/share/telenexus-desktop/install.sh")
