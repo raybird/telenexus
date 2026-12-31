@@ -6,7 +6,7 @@ import os
 import re
 import signal
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from pathlib import Path
 
@@ -76,21 +76,30 @@ _SECRET_KEY = re.compile(r"TOKEN|SECRET|PASS|KEY|CREDENTIAL|AUTH", re.IGNORECASE
 _NOT_SECRET = {"true", "false", "none", "null"}  # 例如 AUTH_ENABLED=true；換掉會讓整份文字看不懂
 # 不在設定裡、但看得出來是密碼的內容，例如模型供應商的金鑰。取代時保留前面的說明，才知道遮掉的是什麼。
 # 每個樣式都只看同一行；開頭限制長度，避免很長的行要比對很久而讓視窗停住
-_NAME = r"(?:token|secret|passw(?:or)?d|(?<![a-z])pass|credentials?|(?:api|access|private)key|[_?&-]key|(?-i:[a-z]Key))(?-i:_[A-Z0-9_]{1,20})?"
+_ESCAPED = r"(?<=\\[nrt])"  # 紀錄裡的 JSON 把換行寫成 \n，這個 n 不算前面緊接的文字
+_NAME = rf"(?:token|secret|passw(?:or)?d|(?:(?<![a-z])|{_ESCAPED})pass|credentials?|(?:api|access|private)key|[_?&-]key|(?-i:[a-z]Key))(?-i:_[A-Z0-9_]{{1,20}})?"
 _IS = r"""\\*["']?[ \t]*(?:=>|[=:])[ \t]*"""
 _PATTERNS = (
     re.compile(r"()(?<!\d)\d{6,}:[A-Za-z0-9_-]{30,}"),  # Telegram token；網址裡前面會接著 bot
-    re.compile(r"()(?<![A-Za-z0-9])(?:sk|pk|rk|gsk|nvapi|hf|gh[oprsu]|github_pat|glpat|xox[a-z])[-_][A-Za-z0-9_-]{16,}"),
-    re.compile(r"()(?<![A-Za-z0-9])(?:AIza[A-Za-z0-9_-]{16,}|A[KS]IA[A-Z0-9]{16}|xai-[A-Za-z0-9]{20,})"),  # xai- 之後不含連字號，否則是模型名稱
-    re.compile(r"()\beyJ[A-Za-z0-9_-]{8,1000}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"),  # JWT
+    re.compile(rf"()(?:(?<![A-Za-z0-9])|{_ESCAPED})(?:sk|pk|rk|gsk|nvapi|hf|gh[oprsu]|github_pat|glpat|xox[a-z])[-_][A-Za-z0-9_-]{{16,}}"),
+    re.compile(rf"()(?:(?<![A-Za-z0-9])|{_ESCAPED})(?:AIza[A-Za-z0-9_-]{{16,}}|A[KS]IA[A-Z0-9]{{16}}|xai-[A-Za-z0-9]{{20,}})"),  # xai- 之後不含連字號，否則是模型名稱
+    re.compile(rf"()(?:\b|{_ESCAPED})eyJ[A-Za-z0-9_-]{{8,1000}}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"),  # JWT
     re.compile(rf"""(authorization{_IS}\\*["']?(?:[a-z]+[ \t]+)?)[^\s"'\\,]{{6,}}""", re.IGNORECASE),
-    re.compile(r"(\bbearer[ \t]+)[a-z0-9._~+/=-]{8,}", re.IGNORECASE),
+    re.compile(rf"((?:\b|{_ESCAPED})bearer[ \t]+)[a-z0-9._~+/=-]{{8,}}", re.IGNORECASE),
     re.compile(r"(--[a-z-]{0,40}(?:token|secret|password|key)[ \t]+)[^\s-]\S{3,}", re.IGNORECASE),  # 命令列參數
-    re.compile(r"(\bbasic[ \t]+)(?=[a-z._~+/-]*[\d=])[a-z0-9._~+/=-]{8,}", re.IGNORECASE),
+    re.compile(rf"((?:\b|{_ESCAPED})basic[ \t]+)(?=[a-z._~+/-]*[\d=])[a-z0-9._~+/=-]{{8,}}", re.IGNORECASE),
     re.compile(r"(\b[a-z][a-z0-9+.-]{0,20}://[^\s/:@]*:)[^\s/@]+(?=@)", re.IGNORECASE),  # 網址裡的帳號密碼
     re.compile(rf"""({_NAME}{_IS}\\*(["']))(?:(?!\2)[^\n\\]|\\(?!["'])){{4,}}""", re.IGNORECASE),  # 有引號：到引號為止
     re.compile(rf"""({_NAME}{_IS})(?!(?:undefined|null|true|false|none)(?![\w-]))[^\s"'&\\]{{5,}}[^\s"'&\\,;]""", re.IGNORECASE),
 )  # fmt: skip
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_HIDDEN = "\ufdd0"  # 暫時代表一個遮掉的字；Unicode 保留給程式內部使用，文字裡不會有
+
+
+def _visible_parts(text: str) -> list[str]:
+    """拿掉顏色碼與控制字元。換頁、U+2028 這些 splitlines() 會分行的字元，在那裡分成幾段。"""
+    return [_CONTROL.sub("", _ANSI.sub("", part)) for part in text.splitlines()]
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -112,7 +121,8 @@ def parse_env_file(path: Path) -> dict[str, str]:
 def secret_values(environment: dict) -> set[str]:
     """名稱看起來是密碼的那些值。太短的不算，否則一般文字也會被換掉。"""
     found = {str(value) for key, value in environment.items() if value is not None and _SECRET_KEY.search(key)}
-    found |= {line.strip() for value in found for line in value.splitlines()}  # 紀錄是逐行顯示的
+    # 紀錄是逐行顯示的，而且會拿掉控制字元
+    found |= {line.strip() for value in found for line in value.splitlines()} | {"".join(_visible_parts(value)) for value in found}
     return {value for value in found if len(value) >= 4 and value.lower() not in _NOT_SECRET}
 
 
@@ -125,10 +135,30 @@ class Redactor:
         self._secrets = sorted(secrets, key=len, reverse=True)
 
     def __call__(self, text: str) -> str:
+        return self._replace(text, lambda _secret: "***")
+
+    def line(self, text: str) -> str:
+        """一行紀錄：拿掉顏色碼與控制字元，再遮蔽。
+
+        在換頁等字元的地方接起來，才認得出被它拆開的密碼；分開看，才認得出緊接在它後面的金鑰。任一種認出來的都要遮蔽。
+        """
+        parts = _visible_parts(text)
+        if len(parts) < 2:
+            return self("".join(parts))
+
+        def hide(secret: str) -> str:
+            return re.sub(r"[^\n]", _HIDDEN, secret)  # 長度不變，兩種結果才能逐字對照
+
+        whole = self._replace("".join(parts), hide)
+        apart = self._replace("\n".join(parts), hide).replace("\n", "")  # 樣式都不跨行，換行就等於分開看
+        text = "".join(one if one == other else _HIDDEN for one, other in zip(whole, apart, strict=True))
+        return re.sub(f"{_HIDDEN}+", "***", text)
+
+    def _replace(self, text: str, hide: Callable[[str], str]) -> str:
         for secret in self._secrets:
-            text = text.replace(secret, "***")
+            text = text.replace(secret, hide(secret))
         for pattern in _PATTERNS:
-            text = pattern.sub(r"\1***", text)
+            text = pattern.sub(lambda found: found[1] + hide(found[0][len(found[1]) :]), text)
         return text
 
     def tail(self, text: str) -> str:

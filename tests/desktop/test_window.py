@@ -630,6 +630,12 @@ class LookTest(WindowTest):
             self.press("更換")
             self.until(lambda: opened.called)
             opened.assert_called_once_with("http://localhost:3030/?theme=dark#/models")
+        # opencode 版本太舊時換模型沒有用，說明不同（issue 0038 AC-1）
+        (self.path / "data/model-health-state.json").write_text(
+            json.dumps({"status": "failing", "signature": "client-outdated:426:1", "since": since.timestamp() * 1000, "model": "vendor/broken"})
+        )
+        self.window.refresh()
+        self.until(lambda: overview.model.alert.get_label() == "服務需要更新，今天 00:05 起")
         # 換好之後立刻不再提示，不等下一次檢查
         (self.path / "data/ai-config.override.yaml").write_text("model: vendor/works\n")
         self.window.refresh()

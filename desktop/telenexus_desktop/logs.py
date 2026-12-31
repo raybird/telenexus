@@ -11,9 +11,7 @@ from .shell import OperationError, Redactor, run
 
 TAIL = 500  # 每個服務
 LINE_LIMIT = 2000  # 一行可能是整份回應；太長時畫面會卡住
-_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.")
 _STAMP = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+Z ?")
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
 @dataclass(frozen=True)
@@ -40,11 +38,6 @@ def read_logs(deployment: Deployment, service: str | None = None) -> Logs:
     """service 是 None 時讀全部服務，依時間排在一起。容器停止後仍讀得到，重建之後就只有新的。"""
     deployment.check()
     redact = Redactor(deployment.path / ".env", deployment.secrets())
-
-    def clean(text: str) -> str:
-        """先拿掉顏色碼再遮蔽，否則夾著顏色碼的密碼認不出來。"""
-        return redact(_CONTROL.sub("", _ANSI.sub("", text)))
-
     lines, unreadable, reason = [], [], None
     for box in deployment.containers():
         if service not in (None, box.service):
@@ -58,14 +51,14 @@ def read_logs(deployment: Deployment, service: str | None = None) -> Logs:
             reason = error
             continue
         stamp = ""
-        for line in output.splitlines():
+        for line in output.split("\n"):  # 歸位字元在 run() 已經換成換行；splitlines() 還會在換頁等字元分行，把密碼拆開
             if found := _STAMP.match(line):
                 stamp, line = found[0].rstrip(), line[found.end():]
             # 沒有時間的是同一筆的後半，例如用歸位字元重寫的進度；沿用前面的時間，整行都要遮蔽
             if found or line:
-                text = clean(line)  # 遮蔽之後才截斷，避免留下半截密碼
+                text = redact.line(line)  # 遮蔽之後才截斷，避免留下半截密碼
                 lines.append(Line(stamp, title, text if len(text) <= LINE_LIMIT else f"{text[:LINE_LIMIT]}…（以下省略）"))
     if reason and not lines:
         # 讀到一半才失敗時，錯誤內容包含已經讀到的紀錄，一樣要遮蔽
-        raise OperationError("讀不到執行紀錄。", "\n".join(clean(line) for line in (reason.detail or reason.message).split("\n"))) from reason
+        raise OperationError("讀不到執行紀錄。", "\n".join(redact.line(line) for line in (reason.detail or reason.message).split("\n"))) from reason
     return Logs(sorted(lines, key=lambda line: line.stamp), unreadable)

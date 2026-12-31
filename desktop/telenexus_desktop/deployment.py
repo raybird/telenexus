@@ -29,7 +29,7 @@ SERVICE_NAMES = {
 }
 
 # 服務端健康檢查的失敗種類（signature 冒號前的部分）；沒列出的都是「沒有回應」
-MODEL_PROBLEMS = {"quota-exhausted": "額度用完", "rate-limited": "使用量受限"}
+MODEL_PROBLEMS = {"quota-exhausted": "額度用完", "rate-limited": "使用量受限", "client-outdated": "服務需要更新"}
 
 
 class Problem(OperationError):

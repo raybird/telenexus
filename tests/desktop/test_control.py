@@ -198,6 +198,7 @@ class OverviewDataTest(DesktopCase):
         for change, words in (
             ({}, "沒有回應"), ({"signature": None}, "沒有回應"), ({"signature": "upstream-error:500:1"}, "沒有回應"),
             ({"signature": "quota-exhausted:1"}, "額度用完"), ({"signature": "rate-limited:0"}, "使用量受限"),
+            ({"signature": "client-outdated:426:-7"}, "服務需要更新"), ({"signature": "model-invalid:410:1"}, "沒有回應"),
         ):  # fmt: skip
             state.write_text(json.dumps({**failing, **change}))
             self.assertEqual(self.deployment.model_problem("a/b"), (words, since), change)
@@ -363,6 +364,48 @@ class LogsTest(DesktopCase):
         lines = read_logs(self.deployment).lines
         self.assertEqual([line.text for line in lines], ["進度 10%", "*** 結尾", "連線", "*** ok", "最後"])
         self.assertEqual([line.stamp[17:19] for line in lines], ["01", "01", "02", "02", "03"])
+
+    def test_line_separators_do_not_split_secrets(self):
+        """issue 0038 AC-4。Python 的 splitlines() 也會在這些字元分行；接起來或分開看，認得出來的都要遮蔽。"""
+        key = "sk-" + "Ab1_" * 6
+        for mark in "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029":
+            self.set_state(environment={"EXTRA_SECRET": "only-in-compose", "ODD_SECRET": f"abc{mark}correct-horse"}, logs={"telenexus": [
+                ["stdout", f"2026-01-01T00:00:01.000000000Z a only-in{mark}-compose b"],
+                ["stdout", f"2026-01-01T00:00:02.000000000Z on{mark}ly-{mark}in-comp{mark}ose{mark}"],
+                ["stdout", f"2026-01-01T00:00:03.000000000Z 前面abc{mark}{key} c"],  # 接起來就認不出開頭
+                ["stdout", f"2026-01-01T00:00:04.000000000Z {key}{mark}{'x' * 20} d"],  # 分開看只認得前半
+                ["stdout", f"2026-01-01T00:00:05.000000000Z abc{mark}correct-horse e"],  # 密碼本身就有這個字元
+                ["stdout", f"2026-01-01T00:00:06.000000000Z 一{mark}2026-01-01T00:00:09.000000000Z 二"],
+            ]})  # fmt: skip
+            lines = read_logs(self.deployment, "telenexus").lines
+            self.assertEqual(
+                [line.text for line in lines],
+                ["a *** b", "***", "前面abc*** c", "*** d", "*** e", "一2026-01-01T00:00:09.000000000Z 二"], repr(mark),
+            )  # fmt: skip
+            self.assertEqual([line.stamp[17:19] for line in lines], ["01", "02", "03", "04", "05", "06"], repr(mark))
+
+    def test_line_separators_and_carriage_returns_together(self):
+        self.set_state(environment={"EXTRA_SECRET": "only-in-compose"}, logs={"telenexus": [
+            ["stdout", f"2026-01-01T00:00:01.000000000Z 進度\x0c 10%\ronly-in\x0c-compose 結尾\r{TOKEN[:20]}\x0c{TOKEN[20:]}"],
+        ]})  # fmt: skip
+        lines = read_logs(self.deployment, "telenexus").lines
+        self.assertEqual([line.text for line in lines], ["進度 10%", "*** 結尾", "***"])
+        self.assertEqual({line.stamp[17:19] for line in lines}, {"01"})
+
+    def test_line_separators_in_an_error_are_redacted_too(self):
+        self.set_state(environment={"EXTRA_SECRET": "only-in-compose"}, logs_break=["telenexus"])
+        self.set_state(logs={"telenexus": [["stdout", f"{STAMP} only-in-\x0ccompose"]]})
+        with self.assertRaises(OperationError) as caught:
+            read_logs(self.deployment, "telenexus")
+        self.assertIn("***\nError grabbing logs", caught.exception.detail)
+        self.assertNotIn("compose", caught.exception.detail)
+
+    def test_lines_full_of_separators_do_not_stall(self):
+        for text in ("a\x0c" * 40000, "sk-\x0c" * 20000, "\x0c" * 80000, "eyJa-\u2028" * 12000):
+            self.set_state(logs={"telenexus": [["stdout", f"{STAMP} {text}"]]})
+            before = time.perf_counter()
+            read_logs(self.deployment, "telenexus")
+            self.assertLess(time.perf_counter() - before, 1.5, repr(text[:5]))  # 含執行假的 docker
 
     def test_control_characters_long_lines_and_blank_lines(self):
         stamp = "2026-01-01T00:00:00.000000000Z"
@@ -549,9 +592,27 @@ class RedactorTest(DesktopCase):
         ):  # fmt: skip
             self.assertEqual(redact(text), text)
 
+    def test_escaped_line_breaks_before_a_key(self):
+        """issue 0038 AC-3。紀錄裡的 JSON 把換行寫成 \\n，那個 n 不是金鑰前面的文字。"""
+        redact = Redactor(self.path / ".env")
+        key = "Ab1_" * 6
+        for escape in ("\\n", "\\r", "\\t", "\\r\\n", "\\\\n"):
+            for text, expected in {
+                f"sk-{key}": "***", f"ghp_{key}": "***", "AI" + f"za{key}": "***", "AK" + "IAABCDEFGHIJKLMNOP": "***", f"xai-{'Ab1' * 8}": "***",
+                f"eyJhbGciOiJI.{key}.{key}": "***", "987654321:" + "b" * 35: "***",
+                f"Bearer {key}": "Bearer ***", f"Basic {key}==": "Basic ***", f"https://me:{key}@host": "https://me:***@host",
+                "pass=correct-horse": "pass=***", "DB_PASS=correct-horse": "DB_PASS=***", f"--token {key}": "--token ***",
+            }.items():  # fmt: skip
+                self.assertEqual(redact(f'{{"text":"前面{escape}{text} 後面"}}'), f'{{"text":"前面{escape}{expected} 後面"}}')
+        for text in (
+            r"\ntask-runner-service-started", r"\ndisk-health-cleanup-finished", r"C:\task-runner-service-started", r"\tmonkey: banana-split",
+            r"\ncompass: north-east", r"\nbasic authentication", "task-" + "a" * 30, "disk-" + "a" * 30, "foosk-" + "a" * 30, r"\nghost-writer-service-started",
+        ):  # fmt: skip
+            self.assertEqual(redact(text), text)
+
     def test_long_lines_do_not_stall(self):
         redact = Redactor(self.path / ".env")
-        for text in ("a." * 40000, "a-b." * 20000, "eyJ" * 20000, "eyJa-" * 12000, "--key" * 12000, "token=" * 12000, "://" * 20000, "sk-" * 20000, "x" * 80000, "token:" + "," * 60000):
+        for text in ("a." * 40000, "a-b." * 20000, "eyJ" * 20000, "eyJa-" * 12000, "--key" * 12000, "token=" * 12000, "://" * 20000, "sk-" * 20000, "x" * 80000, "token:" + "," * 60000, "\\n" * 40000, "\\nsk-" * 16000, "\\neyJ" * 16000, "\\nbasic " * 10000, "\\npass" * 13000):
             before = time.perf_counter()
             redact(text)
             self.assertLess(time.perf_counter() - before, 0.5, text[:10])
