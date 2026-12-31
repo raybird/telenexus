@@ -14,7 +14,7 @@ GitHub：https://github.com/raybird/telenexus/issues/36
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
-| GitHub issue #36 | `gh issue view 36 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-31 |
+| GitHub issue #36 | `gh issue view 36 --repo raybird/telenexus --json state -q .state` | CLOSED | 2026-12-31 |
 
 ## 關鍵差異
 
@@ -144,6 +144,7 @@ Feature: 用一行指令安裝桌面控制程式，並讓它更新自己
 | 2026-12-31 | 第一輪獨立審查退回（review-b570400），修正 M1～M3、S1～S4、N1～N4 |
 | 2026-12-31 | 增量覆審通過（review-5e27b2d），留下 4 項可以不修的建議 |
 | 2026-12-31 | 依使用者決定併入 main、發布 v2.47.0 並升級正式部署 |
+| 2026-12-31 | 依使用者決定關閉 GitHub issue #36，TBD-4 留待下一次發版確認 |
 
 ---
 **建立日期**: 2026-12-31  
