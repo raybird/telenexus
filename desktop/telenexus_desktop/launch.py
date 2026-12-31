@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from .installer import app_dir
 from .shell import OperationError
 
 # 有「應用程式模式」的瀏覽器：獨立視窗、沒有網址列
@@ -33,6 +34,12 @@ def start_worker(
         command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True,
     )  # fmt: skip
+
+
+def restart_app(path: Path | None, upgrade: bool) -> None:
+    """以剛安裝的版本取代目前的程序；upgrade 時新視窗會接著顯示升級確認。"""
+    program = str(app_dir() / "telenexus-desktop")
+    os.execv(sys.executable, [sys.executable, program, *([str(path)] if path else []), *(["--upgrade"] if upgrade else [])])
 
 
 def check_console(url: str) -> None:

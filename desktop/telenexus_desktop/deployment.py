@@ -297,6 +297,28 @@ class Deployment:
             return error.detail
 
 
+def find_deployments() -> list[Path]:
+    """這台電腦上以安裝程式建立的部署，包含已停止的。依主服務容器的標籤尋找。"""
+    try:
+        listed = run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.service=telenexus"], timeout=20).split()
+        items = json.loads(run(["docker", "inspect", *listed], timeout=20)) if listed else []
+    except OperationError as error:
+        raise _docker_problem(error) from error
+    found = []
+    for item in items:
+        directory = (item["Config"].get("Labels") or {}).get("com.docker.compose.project.working_dir")
+        if not directory:
+            continue
+        path = Path(directory)
+        try:
+            Deployment(path).check_directory()
+        except Problem:
+            continue  # 從原始碼建置的，或資料夾已經不在
+        if path not in found:
+            found.append(path)
+    return found
+
+
 def image_version(config: dict) -> str | None:
     """Compose 檔釘住的 TeleNexus 版本；不是 vX.Y.Z 時回傳 None。"""
     image = config["services"].get("telenexus", {}).get("image", "")

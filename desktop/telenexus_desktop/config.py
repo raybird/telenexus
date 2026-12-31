@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 
+from .progress import write_private
+
 
 def config_path() -> Path:
     base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
@@ -22,4 +24,4 @@ def load_deployment() -> Path | None:
 def save_deployment(path: Path) -> None:
     target = config_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps({"deployment": str(path.resolve())}, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_private(target, json.dumps({"deployment": str(path.resolve())}, ensure_ascii=False) + "\n")

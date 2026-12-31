@@ -1,20 +1,22 @@
 """在獨立程序執行一個操作。視窗關閉或當掉都不影響它。
 
-用法：python3 -m telenexus_desktop.worker {start|stop|restart|upgrade} 部署目錄 [--target vX.Y.Z] [--interrupt-work]
+用法：python3 -m telenexus_desktop.worker {start|stop|restart|upgrade|update-app} 部署目錄 [--target vX.Y.Z] [--interrupt-work]
 """
 
 from __future__ import annotations
 
 import argparse
 import signal
-import subprocess
 import sys
+import tempfile
 import traceback
 from contextlib import suppress
 from pathlib import Path
 
+from . import installer, releases
 from .deployment import Deployment
 from .progress import Progress, operation_lock
+from .releases import version_key
 from .shell import Interrupted, OperationError, Redactor, ignore_termination
 from .upgrade import STEPS, Upgrade
 
@@ -44,6 +46,7 @@ SIMPLE_STEPS = {
     "start": "啟動服務",
     "health": "確認服務健康",
 }
+APP_STEPS = [("download", "下載新版本並核對內容"), ("install", "檢查並換成新版本")]
 OPERATION_STEPS = {
     "start": ("check", "start", "health"),
     "stop": ("check", "stop"),
@@ -54,8 +57,12 @@ OPERATION_STEPS = {
 def execute(path: Path, operation: str, target: str | None = None, interrupt_work: bool = False) -> bool:
     with operation_lock(path):
         upgrading = operation == "upgrade"
-        steps = STEPS if upgrading else [(key, SIMPLE_STEPS[key]) for key in OPERATION_STEPS[operation]]
-        progress = Progress(path, operation, steps)
+        if upgrading:
+            progress = Progress(path, operation, STEPS)
+        elif operation == "update-app":
+            progress = Progress(path, operation, APP_STEPS, from_version=installer.running_version() or "舊版", to_version=target or "")
+        else:
+            progress = Progress(path, operation, [(key, SIMPLE_STEPS[key]) for key in OPERATION_STEPS[operation]])
         redact = Redactor(path / ".env")
         try:
             deployment = Deployment(path)
@@ -65,6 +72,10 @@ def execute(path: Path, operation: str, target: str | None = None, interrupt_wor
                 progress.finish(True, f"已升級到 {target}。")
                 with suppress(Exception):  # 升級已經成功，後面的事失敗了也不改變結果
                     progress.update(message=f"已升級到 {target}。" + _refresh_app(path))
+            elif operation == "update-app":
+                _update_app(target or "", progress)
+                ignore_termination()
+                progress.finish(True, f"桌面程式已更新到 {target}。")
             else:
                 progress.finish(True, _simple(deployment, operation, progress))
             return True
@@ -75,14 +86,25 @@ def execute(path: Path, operation: str, target: str | None = None, interrupt_wor
         return False
 
 
+def _update_app(target: str, progress: Progress) -> None:
+    """只更新桌面程式，不碰服務與部署目錄。"""
+    with tempfile.TemporaryDirectory(prefix="telenexus-desktop-", ignore_cleanup_errors=True) as temp:
+        progress.step("download")
+        source = releases.download_bundle(target, Path(temp)) / "desktop"
+        if installer.version(source) != target:
+            raise OperationError(f"{target} 的部署檔裡沒有相同版本的桌面程式，沒有更新。")
+        progress.step("install")
+        installer.install(source, None)
+
+
 def _refresh_app(path: Path) -> str:
-    """新版的部署檔帶著新版的控制程式，順便更新已安裝的那一份；失敗不影響升級結果。"""
-    script = path / "desktop" / "install.sh"
-    installed = Path(__file__).resolve().parent.parent
-    if not script.is_file() or installed.is_relative_to(path.resolve()):
+    """升級前沒有先更新桌面程式時，改用新版部署檔裡的那一份；失敗不影響升級結果。"""
+    source = path / "desktop"
+    app = installer.app_dir()
+    if not installer.is_installed_copy() or version_key(installer.version(source)) <= version_key(installer.version(app)):
         return ""
-    done = subprocess.run(["bash", str(script), str(path)], stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=60)
-    return "重新開啟這個視窗後會使用新版的控制程式。" if done.returncode == 0 else ""
+    installer.install(source, None)
+    return "重新開啟這個視窗後會使用新版的控制程式。"
 
 
 def _terminated(signum, _frame):
@@ -92,7 +114,7 @@ def _terminated(signum, _frame):
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("operation", choices=["start", "stop", "restart", "upgrade"])
+    parser.add_argument("operation", choices=["start", "stop", "restart", "upgrade", "update-app"])
     parser.add_argument("deployment", type=Path)
     parser.add_argument("--target")
     parser.add_argument("--interrupt-work", action="store_true")

@@ -10,7 +10,7 @@ TeleNexus 提供兩種安裝方式：**一鍵安裝**（下載預建映像，推
   - `ghcr.io/raybird/telenexus`（主服務、agent-runner、tunnel-manager 共用）
   - `ghcr.io/raybird/telenexus-memoria`（記憶服務）
 - Release 同時附上 `telenexus-docker-<版本>.tar.gz` **部署 bundle**，內含：
-  `docker-compose.yml`（映像已釘版）、`.env.example`、`ai-config.example.yaml`、`bot/AGENTS.md`、`skills/`、`scripts/install.sh`、`desktop/`（[桌面控制程式](#桌面控制程式linux)）
+  `docker-compose.yml`（映像已釘版）、`.env.example`、`ai-config.example.yaml`、`bot/AGENTS.md`、`skills/`、`scripts/install.sh`、`desktop/`（[桌面控制程式](#桌面控制程式linux)，打包時寫入版本 `desktop/VERSION`）。release 另外附上一行指令用的 `install-desktop.sh`
 - `install.sh` 把 bundle 解到當前目錄並初始化使用者狀態；啟動只需 `docker compose pull`，**本機不需要 Node.js、不需要建置**
 
 ### 檔案所有權劃分
@@ -47,14 +47,29 @@ curl -sf -o /dev/null http://localhost:3030/ && echo OK
 
 在 GNOME 桌面用視窗查看服務狀態、啟動、停止、重新啟動、備份後升級，以及開啟 Web Console。以 Ubuntu 26.04 驗收，需要 libadwaita 1.6 以上（Ubuntu 24.10、Debian 13 起）。
 
-在部署目錄執行，不需要 `sudo`：
+在任何目錄執行一行指令，不需要 `sudo`：
 
 ```bash
-bash desktop/install.sh            # 安裝或更新圖示
-bash desktop/install.sh --remove   # 移除；服務、資料與備份都不會動
+curl -fsSL https://github.com/raybird/telenexus/releases/latest/download/install-desktop.sh | bash
 ```
 
-完成後從應用程式選單開啟「TeleNexus」。缺少套件時會顯示要安裝的命令。部署目錄移動過的話，到新的位置再執行一次。從原始碼建置的版本不能用它管理。
+它會找出這台電腦上的 TeleNexus 部署（服務停止中、或還沒有桌面程式的舊版也可以），安裝最新正式版的桌面程式與圖示，不會更動部署與服務。有兩個以上的部署時會請你選，也可以直接指定：
+
+```bash
+curl -fsSL https://github.com/raybird/telenexus/releases/latest/download/install-desktop.sh | bash -s -- ~/telenexus
+```
+
+完成後從應用程式選單開啟「TeleNexus」。缺少套件時會顯示要安裝的命令。部署目錄移動過的話，再執行一次。從原始碼建置的版本不能用它管理。
+
+移除時執行下面的命令，服務、資料與備份都不會動：
+
+```bash
+bash ~/.local/share/telenexus-desktop/install.sh --remove
+```
+
+沒有網路時，可以在部署目錄執行 `bash desktop/install.sh`，安裝部署檔裡附的版本。已安裝的比較新時會保留較新的。
+
+**更新桌面程式**：桌面程式和服務分開更新。開啟視窗時會向 GitHub 查一次最新正式版，有新版就顯示橫幅，按「更新」才會下載，完成後自動重新開啟視窗，服務不會中斷。更新失敗或中途中斷時，原本的版本仍可使用。v2.46.0 的桌面程式沒有這個功能，要先執行一次上面的一行指令。
 
 **停止、重新啟動或升級前**會先查有沒有聊天或排程正在執行。有的話先提醒，預設是取消；繼續的話那些工作會中斷，不會自動重跑。舊版服務沒有提供這項資訊，會顯示無法判斷。
 
@@ -66,7 +81,7 @@ bash desktop/install.sh --remove   # 移除；服務、資料與備份都不會�
 - 套用新版本之前失敗，會恢復成升級前的狀態，沒完成的備份會刪除，只留紀錄。套用之後失敗**不會自動退回**，畫面會顯示退回的命令 `bash <備份資料夾>/restore.sh`。它會先停止服務，再還原設定與資料；升級之後新增的對話與記憶會一起退回，當時的 `data/` 會改名保留在部署目錄。這個命令中斷了可以再執行一次，部署檔壞掉時也能用。
 - 升級途中可以關閉視窗，升級會在背景做完。請不要關機或登出。
 
-升級成功後，桌面程式也會更新到同一版，重新開啟視窗後生效。
+桌面程式比目標版本舊時，會先更新它並重新開啟視窗，再請你確認升級，這樣備份與升級用的是最新的流程。更新失敗時可以選擇用現在的版本繼續，預設是取消。
 
 **啟動**會一併啟動開過的選用服務，例如 `memoria-ui`。還有服務在執行時，不會重建它們，所以改過 `.env` 後請用「重新啟動」套用。自己從 Compose 檔移除的舊服務不會被停止或啟動。
 

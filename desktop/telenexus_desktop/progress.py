@@ -13,15 +13,20 @@ from pathlib import Path
 
 from .shell import OperationError
 
-TITLES = {"start": "啟動服務", "stop": "停止服務", "restart": "重新啟動服務", "upgrade": "升級"}
+TITLES = {"start": "啟動服務", "stop": "停止服務", "restart": "重新啟動服務", "upgrade": "升級", "update-app": "更新桌面程式"}
+
+
+def state_root() -> Path:
+    path = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "telenexus-desktop"
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return path
 
 
 def state_dir(deployment: Path) -> Path:
     """同一個部署不論從哪個視窗操作，都用同一個目錄，鎖才有效。"""
-    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
     key = hashlib.sha256(str(deployment.resolve()).encode()).hexdigest()[:16]
-    path = base / "telenexus-desktop" / key
-    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = state_root() / key
+    path.mkdir(exist_ok=True, mode=0o700)
     return path
 
 
@@ -117,7 +122,10 @@ def read_progress(deployment: Path) -> dict | None:
         return None
     if data["status"] == "running" and not locked:
         data["status"] = "interrupted"
-        data["message"] = "操作在完成前中斷，例如電腦重新開機。請先確認服務狀態。"
+        if data["operation"] == "update-app":
+            data["message"] = "更新在完成前中斷。桌面程式仍可使用，服務沒有受影響，可以再更新一次。"
+        else:
+            data["message"] = "操作在完成前中斷，例如電腦重新開機。請先確認服務狀態。"
         if data.get("restore"):
             data["message"] += "中斷時正在套用新版本，服務不正常的話，可以在終端機執行畫面上的命令退回。"
     return data

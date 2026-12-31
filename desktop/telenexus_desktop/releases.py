@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -15,9 +16,9 @@ from .deployment import VERSION_TAG
 from .shell import OperationError
 
 REPO = "raybird/telenexus"
-LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"  # 不含草稿與預發布版
+TAG_URL = f"https://api.github.com/repos/{REPO}/releases/tags/{{tag}}"
 CHANGELOG_URL = f"https://raw.githubusercontent.com/{REPO}/{{tag}}/CHANGELOG.md"
-BUNDLE_URL = f"https://github.com/{REPO}/releases/download/{{tag}}/telenexus-docker-{{tag}}.tar.gz"
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,8 @@ class Update:
 
 
 def version_key(tag: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in tag.lstrip("v").split("."))
+    """可以比較大小的版本；空字串（沒有版本）比任何版本都舊。"""
+    return tuple(int(part) for part in tag.lstrip("v").split(".") if part)
 
 
 def _open(url: str, timeout: float):
@@ -54,7 +56,7 @@ def _read(url: str) -> str:
         raise OperationError("讀取 GitHub 的回應時中斷，請再試一次。", str(error)) from error
 
 
-def check_update(current: str) -> Update:
+def _latest_release() -> dict:
     try:
         release = json.loads(_read(LATEST_URL))
         latest = release["tag_name"]
@@ -62,6 +64,16 @@ def check_update(current: str) -> Update:
         raise OperationError("GitHub 的回應格式不正確。", str(error)) from error
     if not isinstance(latest, str) or not VERSION_TAG.match(latest):
         raise OperationError("最新版本的名稱格式不正確。", str(latest))
+    return release
+
+
+def latest_version() -> str:
+    return _latest_release()["tag_name"]
+
+
+def check_update(current: str) -> Update:
+    release = _latest_release()
+    latest = release["tag_name"]
     update = Update(current, latest, (release.get("body") or "").strip())
     if not update.available:
         return update
@@ -80,12 +92,33 @@ def changes_between(changelog: str, current: str, latest: str) -> str:
     return "\n\n".join(picked)
 
 
-def download_bundle(tag: str, target: Path) -> Path:
-    """下載並解開指定版本的部署檔，回傳解開後的目錄。"""
-    archive = target / "bundle.tar.gz"
+def _bundle_asset(tag: str) -> tuple[str, str]:
+    """指定正式版的部署檔網址與 SHA-256。"""
+    name = f"telenexus-docker-{tag}.tar.gz"
     try:
-        with _open(BUNDLE_URL.format(tag=tag), 60) as response, archive.open("wb") as file:
+        release = json.loads(_read(TAG_URL.format(tag=tag)))
+        asset = next((item for item in release["assets"] if item["name"] == name), None)
+        if release["draft"] or release["prerelease"] or not asset:
+            raise OperationError(f"{tag} 不是可以使用的正式版。")
+        url, digest = asset["browser_download_url"], asset.get("digest") or ""
+    except (ValueError, KeyError, TypeError) as error:
+        raise OperationError("GitHub 的回應格式不正確。", str(error)) from error
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise OperationError(f"GitHub 沒有提供 {tag} 的 SHA-256，無法確認內容，沒有下載。")
+    return url, digest.removeprefix("sha256:")
+
+
+def download_bundle(tag: str, target: Path) -> Path:
+    """下載指定版本的部署檔，內容和 GitHub 提供的 SHA-256 相符才解開；回傳解開後的目錄。"""
+    archive = target / "bundle.tar.gz"
+    url, expected = _bundle_asset(tag)
+    try:
+        with _open(url, 60) as response, archive.open("wb") as file:
             shutil.copyfileobj(response, file)
+        with archive.open("rb") as file:
+            actual = hashlib.file_digest(file, "sha256").hexdigest()
+        if actual != expected:
+            raise OperationError(f"下載的 {tag} 和 GitHub 提供的 SHA-256 不符，沒有使用它。請再試一次。", f"應為 {expected}\n實際 {actual}")
         with tarfile.open(archive) as tar:
             tar.extractall(target, filter="data")
     except (OSError, EOFError, tarfile.TarError) as error:

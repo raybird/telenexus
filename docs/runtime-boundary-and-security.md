@@ -268,7 +268,9 @@ Web Console 的頁面與 `/api/*` 不在這個伺服器上，所以 `WEB_AUTH_TO
 - **權限來自 Docker**：能使用 Docker 的帳號本來就等同主機的 root，控制程式沒有增加權限。
 - **只操作安裝時指定的部署**：每次操作前核對 `docker-compose.yml` 使用 TeleNexus 映像，而且同名專案的容器屬於這個目錄。不執行會移除容器、volume 或映像的命令。
 - **工作查詢不對外**：telenexus 的 `3041` 只聽容器自己的 `127.0.0.1`，只回報數量，由 `docker compose exec` 讀取。
-- **升級會執行 GitHub Release 裡的 `install.sh`**，信任範圍和文件裡的 `curl … | bash` 升級相同；經 HTTPS 下載，沒有另外驗證簽章。
+- **升級會執行 GitHub Release 裡的 `install.sh`**，信任範圍和文件裡的 `curl … | bash` 升級相同。
+- **下載內容要和 GitHub API 提供的 SHA-256 相符**（issue 0036，2026-12-31）：升級、更新桌面程式與一行指令都一樣，不符或拿不到就停止；只取用正式 release，不用草稿、預發布版或開發分支。這能擋住傳輸中損毀或被調包的檔案，擋不住 GitHub 帳號或 release 本身被竄改，因為雜湊和檔案來自同一個地方，也沒有另外驗證簽章。
+- **開啟視窗時會連線 GitHub 一次**查詢最新版本，只帶 `telenexus-desktop` 這個用戶端名稱，不含部署資訊。
 - **備份是未加密的完整資料**，包含 `.env` 與 OpenCode 登入資料，目錄 0700、檔案 0600。紀錄、進度檔與畫面會遮蔽 `.env` 裡的密碼類設定與 Telegram token。
 
 ### dev/prod 模式說明

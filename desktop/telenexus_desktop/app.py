@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 import threading
@@ -17,10 +18,13 @@ from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 from . import launch, releases  # noqa: E402
 from .config import load_deployment  # noqa: E402
 from .deployment import Deployment, Problem, Status, Work  # noqa: E402
+from .installer import is_installed_copy, running_version  # noqa: E402
 from .progress import read_progress, state_dir  # noqa: E402
 from .shell import OperationError, Redactor  # noqa: E402
 
 APP_ID = "io.github.raybird.TeleNexus"
+VERSION = running_version()  # 啟動時就讀：更新之後，檔案已經是新版，這個程序還是舊版
+CAN_UPDATE = is_installed_copy()
 REFRESH_SECONDS = 5
 OVERALL = {
     "running": ("服務正常執行中", "object-select-symbolic", "success"),
@@ -70,16 +74,19 @@ def replace_rows(box: Gtk.ListBox, rows: list[Gtk.Widget]) -> None:
 
 
 class Window(Adw.ApplicationWindow):
-    def __init__(self, app: Adw.Application, path: Path) -> None:
+    def __init__(self, app: Adw.Application, path: Path, check_upgrade: bool = False) -> None:
         super().__init__(application=app, title="TeleNexus", default_width=480, default_height=680)
         self.set_size_request(360, 420)
         self.path = path
+        self.check_upgrade = check_upgrade  # 讀到狀態後接著確認升級服務
         self.status: Status | None = None
         self.launched: tuple | None = None  # （程序, 開始時間）：進度檔還沒換成這一次的
         self.shown_operation: dict | None = None
         self.refreshing = False
         self.epoch = 0  # 每次操作後加一；操作前就開始查的狀態已經過時
         self.last_rows: list = []
+        self.app_update = ""  # 桌面程式可以更新到的版本
+        self.pending_upgrade: releases.Update | None = None  # 更新桌面程式之後要接著升級
 
         self.toasts = Adw.ToastOverlay()
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
@@ -93,11 +100,16 @@ class Window(Adw.ApplicationWindow):
         self.toasts.set_child(self.stack)
         view = Adw.ToolbarView(content=self.toasts)
         view.add_top_bar(Adw.HeaderBar())
+        self.banner = Adw.Banner(button_label="更新")
+        self.banner.connect("button-clicked", lambda _b: self._update_app(self.app_update))
+        view.add_top_bar(self.banner)
+        self.stack.connect("notify::visible-child-name", lambda *_: self._show_banner())
         self.set_content(view)
         self.connect("close-request", self._on_close)
 
         self.poll_progress()
         self.refresh()
+        self._look_for_app_update()
         self.timers = [
             GLib.timeout_add_seconds(1, self._tick, self.poll_progress),
             GLib.timeout_add_seconds(REFRESH_SECONDS, self._tick, self.refresh),
@@ -158,11 +170,12 @@ class Window(Adw.ApplicationWindow):
         box.append(services)
 
         updates = Adw.PreferencesGroup(title="版本")
-        self.version_row = Adw.ActionRow(title="目前版本")
+        self.version_row = Adw.ActionRow(title="服務版本")
         self.update_button = Gtk.Button(label="檢查更新", valign=Gtk.Align.CENTER)
         self.update_button.connect("clicked", self._on_check_update)
         self.version_row.add_suffix(self.update_button)
         updates.add(self.version_row)
+        updates.add(Adw.ActionRow(title="桌面程式版本", subtitle=VERSION or "沒有版本資訊"))
         folder = Adw.ActionRow(title="部署資料夾", subtitle=GLib.markup_escape_text(str(self.path)), activatable=True)
         folder.add_suffix(Gtk.Image(icon_name="folder-open-symbolic", accessible_role=Gtk.AccessibleRole.PRESENTATION))
         folder.connect("activated", lambda _r: self._open_folder(self.path))
@@ -252,6 +265,9 @@ class Window(Adw.ApplicationWindow):
             self.last_rows = rows
             replace_rows(self.services, [self._service_row(*row) for row in rows])
         self.stack.set_visible_child_name("main")
+        if self.check_upgrade and status.version:
+            self.check_upgrade = False
+            self._on_check_update(self.update_button)
 
     @staticmethod
     def _service_row(title: str, summary: str, ready: bool) -> Gtk.Widget:
@@ -294,6 +310,14 @@ class Window(Adw.ApplicationWindow):
             if data["status"] != "running":
                 process.poll()  # 收掉已經結束的子程序
                 self.launched = None
+        if data and data["operation"] == "update-app" and data["status"] != "running" and not self._is_seen(data):
+            if data["status"] == "succeeded":
+                self._finish_app_update(data)
+                return
+            if self.pending_upgrade:
+                self._show_operation(data)
+                self._offer_old_app(data)
+                return
         if data and data["status"] == "succeeded" and data["operation"] != "upgrade":
             # 啟停成功看主畫面的狀態就夠了；失敗與升級的結果才需要停下來看
             if self.operating:
@@ -380,12 +404,13 @@ class Window(Adw.ApplicationWindow):
             self.toast(f"無法啟動操作：{error}")
             return
         self._show_operation(
-            {"status": "running", "title": {"start": "啟動服務", "stop": "停止服務", "restart": "重新啟動服務", "upgrade": "升級"}[operation],
+            {"status": "running", "title": {"start": "啟動服務", "stop": "停止服務", "restart": "重新啟動服務", "upgrade": "升級",
+                                             "update-app": "更新桌面程式"}[operation],
              "operation": operation, "message": "準備中", "detail": "", "steps": [], "started": since}
         )  # fmt: skip
 
     def _busy(self, busy: bool) -> None:
-        for button in (*self.buttons.values(), self.console, self.update_button):
+        for button in (*self.buttons.values(), self.console, self.update_button, self.banner):
             button.set_sensitive(not busy)
 
     def _on_operation(self, _button, operation: str) -> None:
@@ -446,6 +471,59 @@ class Window(Adw.ApplicationWindow):
 
         in_background(work, done)
 
+    # --- 更新桌面程式 -------------------------------------------------------
+
+    def _look_for_app_update(self) -> None:
+        """開啟視窗時查一次；查不到就不提示，不打擾使用者。"""
+        if not CAN_UPDATE:
+            return
+
+        def done(latest: str | None, error: OperationError | None) -> None:
+            if not error and releases.version_key(latest) > releases.version_key(VERSION):
+                self.app_update = latest
+                self.banner.set_title(f"桌面程式有新版 {latest}，更新時服務不會中斷")
+                self._show_banner()
+
+        in_background(releases.latest_version, done)
+
+    def _show_banner(self) -> None:
+        self.banner.set_revealed(bool(self.app_update) and self.stack.get_visible_child_name() in ("main", "problem"))
+
+    def _update_app(self, target: str, then: releases.Update | None = None) -> None:
+        self.pending_upgrade = then
+        self._launch("update-app", target)
+
+    def _finish_app_update(self, data: dict) -> None:
+        self._mark_seen(data)
+        if data["to_version"] == VERSION or not CAN_UPDATE:  # 更新完成後才開啟的視窗，已經是新版
+            self._leave_operation()
+            self.toast(data["message"])
+            return
+        self._stop_timers()
+        self.get_application().restart(upgrade=self.pending_upgrade is not None)
+
+    def _offer_old_app(self, data: dict) -> None:
+        """升級前更新桌面程式失敗：說明原因，由使用者決定要不要用現在的版本繼續。"""
+        update, self.pending_upgrade = self.pending_upgrade, None
+        dialog = Adw.AlertDialog(
+            heading="桌面程式沒有更新成功",
+            body=(
+                f"{data['message']}\n\n可以用現在的版本繼續升級服務到 {update.latest}。"
+                "新版如果改進了備份或升級流程，這次不會用到。"
+            ),
+            default_response="cancel", close_response="cancel",
+        )  # fmt: skip
+        dialog.add_response("cancel", "取消")
+        dialog.add_response("continue", "用現在的版本繼續")
+
+        def answered(_dialog, response: str) -> None:
+            if response == "continue":
+                self._on_operation_seen(None)
+                self._confirm_work("upgrade", lambda interrupt: self._launch("upgrade", update.latest, interrupt))
+
+        dialog.connect("response", answered)
+        dialog.present(self)
+
     def _on_check_update(self, button) -> None:
         button.set_sensitive(False)
         button.set_label("查詢中")
@@ -464,6 +542,7 @@ class Window(Adw.ApplicationWindow):
         in_background(lambda: releases.check_update(current), done)
 
     def _offer_update(self, update: releases.Update) -> None:
+        app_first = CAN_UPDATE and releases.version_key(update.latest) > releases.version_key(VERSION)
         notes = label(plain_notes(update.notes))
         notes.set_xalign(0)
         scroll = Gtk.ScrolledWindow(
@@ -474,14 +553,24 @@ class Window(Adw.ApplicationWindow):
             body=(
                 f"目前版本是 {update.current}。會先下載新版本，再停止服務、備份設定與資料，然後升級。"
                 "服務中斷的時間通常只有幾分鐘。workspace 資料夾不會更動，所以不在備份裡。"
+                + ("\n\n桌面程式也有新版，會先更新它並重新開啟視窗，再請你確認升級。" if app_first else "")
             ),
             extra_child=scroll, default_response="cancel", close_response="cancel", prefer_wide_layout=True,
         )  # fmt: skip
         dialog.add_response("cancel", "取消")
-        dialog.add_response("upgrade", "開始升級")
+        dialog.add_response("upgrade", "先更新桌面程式" if app_first else "開始升級")
         dialog.set_response_appearance("upgrade", Adw.ResponseAppearance.SUGGESTED)
         start = lambda interrupt: self._launch("upgrade", update.latest, interrupt)  # noqa: E731
-        dialog.connect("response", lambda _d, r: r == "upgrade" and self._confirm_work("upgrade", start))
+
+        def answered(_dialog, response: str) -> None:
+            if response != "upgrade":
+                return
+            if app_first:
+                self._update_app(update.latest, then=update)
+            else:
+                self._confirm_work("upgrade", start)
+
+        dialog.connect("response", answered)
         dialog.present(self)
 
     def _on_close(self, _window) -> bool:
@@ -513,23 +602,49 @@ class Window(Adw.ApplicationWindow):
 
 
 class App(Adw.Application):
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, upgrade: bool = False) -> None:
         super().__init__(application_id=APP_ID)
         self.path = path or load_deployment()
+        self.upgrade = upgrade  # 剛更新完桌面程式，接著要確認升級服務
+        self.restarting: dict | None = None
 
     def do_activate(self) -> None:
         window = self.get_active_window()
         if window is None:
             # 沒有設定時也要開得起來，由檢查說明原因
-            window = Window(self, self.path or Path.home() / "尚未設定部署資料夾")
+            window = Window(self, self.path or Path.home() / "尚未設定部署資料夾", check_upgrade=self.upgrade)
+            self.upgrade = False
         window.present()
+
+    def restart(self, upgrade: bool) -> None:
+        """先正常結束，main() 再換成新版；這樣新的程序才能取得同一個應用程式名稱。"""
+        self.restarting = {"path": self.path, "upgrade": upgrade}
+        self.quit()
+
+
+def check() -> int:
+    """安裝前的自我檢查。能執行到這裡，代表視窗用到的模組與 GTK 都載入了。"""
+    from . import worker  # noqa: F401, PLC0415 - 操作程序的模組也要載入得了
+
+    Adw.Spinner  # libadwaita 1.6 起才有，是用到的元件裡最新的  # noqa: B018
+    return 0
 
 
 def main() -> int:
     GLib.set_application_name("TeleNexus")
     GLib.set_prgname(APP_ID)
-    path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
-    return App(path).run([sys.argv[0]])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("deployment", nargs="?", type=Path)
+    parser.add_argument("--upgrade", action="store_true", help="開啟後接著確認升級服務")
+    parser.add_argument("--check", action="store_true", help="只檢查這台電腦能不能執行")
+    args = parser.parse_args()
+    if args.check:
+        return check()
+    app = App(args.deployment.resolve() if args.deployment else None, args.upgrade)
+    code = app.run([sys.argv[0]])
+    if app.restarting:
+        launch.restart_app(**app.restarting)
+    return code
 
 
 if __name__ == "__main__":
