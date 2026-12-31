@@ -12,7 +12,7 @@ GitHub：https://github.com/raybird/telenexus/issues/37
 
 ## 現況
 
-**現行 review**: [review-e9b44ec.md](./review-e9b44ec.md)
+**現行 review**: [review-14284fc.md](./review-14284fc.md)
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
@@ -118,7 +118,7 @@ Feature: 桌面控制程式有一致、專業的外觀，常用資訊一眼就�
 
 ## Gherkin 核准紀錄
 
-- **核准 commit**: 待提交
+- **核准 commit**: bba01c6697aeebf70ef7ae43c1ea7e7071d45298
 - **核准來源**: 2026-12-31 使用者看過樣稿後回覆「好選 B」，選定方向並同意建立 issue。同日逐題確認，使用者對 SCN-001～003、SCN-004～006、SCN-007～009 三題都回覆「核准」
 
 全部 Scenario 於 2026-12-31 核准
@@ -149,4 +149,4 @@ Feature: 桌面控制程式有一致、專業的外觀，常用資訊一眼就�
 **建立日期**: 2026-12-31  
 **分級**: Medium  
 **風險**: Medium  
-**狀態**: 審查中
+**狀態**: 審查通過（review-14284fc，第一階段）
