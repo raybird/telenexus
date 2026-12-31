@@ -39,7 +39,7 @@ GitHub：https://github.com/raybird/telenexus/issues/37
 - `tests/desktop/` - 對應測試
 - `docs/installation.md`、`docs/runtime-boundary-and-security.md`、`ARCHITECTURE.md`、`CLAUDE.md` - 畫面說明與讀取的資料
 
-服務端程式（`src/`）、`scripts/install.sh` 與升級流程（`desktop/telenexus_desktop/upgrade.py`）的行為不需要修改。
+SCN-010 另外修改 `src/web/public/app/state.js` 與 `docs/web-console-reference.md`。其他服務端程式（`src/`）、`scripts/install.sh` 與升級流程（`desktop/telenexus_desktop/upgrade.py`）的行為不需要修改。
 
 ## Gherkin 驗收劇本
 
@@ -115,6 +115,14 @@ Feature: 桌面控制程式有一致、專業的外觀，常用資訊一眼就�
     When 從視窗更新到新版
     Then 新的介面與圖示完整安裝，管理的部署保留，服務沒有中斷
     And 啟動、停止、升級、備份與更新的流程、確認提醒與預設選項都和原本相同
+
+  @SCN-010
+  Scenario: 主控台使用相同的外觀
+    Given 在桌面程式的設定選了淺色或深色
+    When 從桌面程式開啟主控台
+    Then 主控台使用相同的外觀，不改變主控台自己存下來的選擇
+    And 在主控台改外觀後，以那個選擇為準
+    And 桌面程式選跟隨系統時，維持主控台自己的設定
 ```
 
 ## Gherkin 核准紀錄
@@ -122,7 +130,7 @@ Feature: 桌面控制程式有一致、專業的外觀，常用資訊一眼就�
 - **核准 commit**: bba01c6697aeebf70ef7ae43c1ea7e7071d45298
 - **核准來源**: 2026-12-31 使用者看過樣稿後回覆「好選 B」，選定方向並同意建立 issue。同日逐題確認，使用者對 SCN-001～003、SCN-004～006、SCN-007～009 三題都回覆「核准」
 
-全部 Scenario 於 2026-12-31 核准
+全部 Scenario 於 2026-12-31 核准。SCN-010 是同日 v2.49.0 發布後新增，來源是使用者的回報：「主控台沒有套用到深色」
 
 ## 風險與首要驗證
 
@@ -151,9 +159,10 @@ Feature: 桌面控制程式有一致、專業的外觀，常用資訊一眼就�
 | 2026-12-31 | 使用者同意第一階段合併並發布 v2.48.0；接著進行第二階段（SCN-007、008） |
 | 2026-12-31 | 第二階段實作完成；兩輪審查（[第一輪](./review-d8e8b57.md)、[第二輪](./review-5f5f1ed.md)）退回，修正後[第三輪](./review-7cda7bc.md)通過 |
 | 2026-12-31 | 使用者同意合併、發布 v2.49.0 並升級正式服務；[實測結果](./evidence/verification-phase-2.md#發布後的實測2026-12-31) |
+| 2026-12-31 | 使用者回報「主控台沒有套用到深色」：桌面程式與主控台的外觀是兩個獨立的設定，新增 SCN-010 |
 
 ---
 **建立日期**: 2026-12-31  
 **分級**: Medium  
 **風險**: Medium  
-**狀態**: 已完成（第一階段 v2.48.0、第二階段 v2.49.0）
+**狀態**: 審查中（SCN-010；第一階段 v2.48.0、第二階段 v2.49.0 已發布）

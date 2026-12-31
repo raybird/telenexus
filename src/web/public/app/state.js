@@ -1,8 +1,12 @@
 const STORAGE_TOKEN_KEY = 'telenexus_web_token';
 const STORAGE_THEME_KEY = 'telenexus_theme';
 
+const isTheme = (value) => value === 'light' || value === 'dark';
+
 export function createState(config = {}) {
   let token = window.localStorage.getItem(STORAGE_TOKEN_KEY) || '';
+  // 桌面控制程式用 ?theme= 帶入它的外觀。只用在這個視窗，不蓋掉這個瀏覽器存的選擇
+  let requestedTheme = new URLSearchParams(window.location.search).get('theme');
 
   return {
     config: {
@@ -18,11 +22,17 @@ export function createState(config = {}) {
     },
     /** 'light'、'dark'，或沒有指定時的 'system'。 */
     getTheme() {
+      if (isTheme(requestedTheme)) return requestedTheme;
       const saved = window.localStorage.getItem(STORAGE_THEME_KEY);
-      return saved === 'light' || saved === 'dark' ? saved : 'system';
+      return isTheme(saved) ? saved : 'system';
     },
     setTheme(theme) {
-      if (theme === 'light' || theme === 'dark') {
+      if (theme === this.getTheme()) return; // 只改 token 時，不把帶入的外觀存下來
+      if (requestedTheme !== null) {
+        requestedTheme = null; // 在這裡選的優先，重新整理後也一樣
+        window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+      }
+      if (isTheme(theme)) {
         window.localStorage.setItem(STORAGE_THEME_KEY, theme);
       } else {
         window.localStorage.removeItem(STORAGE_THEME_KEY);

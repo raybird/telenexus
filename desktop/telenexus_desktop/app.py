@@ -458,11 +458,13 @@ class Window(Adw.ApplicationWindow):
 
     def on_console(self, _button) -> None:
         self.overview.console.set_sensitive(False)
+        appearance = self.settings.chosen
 
         def work() -> None:
             url = Deployment(self.path).console_url()
             launch.check_console(url)
-            launch.open_console(url)
+            # 跟隨系統時不指定，由主控台自己的設定決定
+            launch.open_console(url if appearance == "system" else f"{url}?theme={appearance}")
 
         def done(_result, error) -> None:
             self.overview.console.set_sensitive(True)

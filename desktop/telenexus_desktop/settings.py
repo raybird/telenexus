@@ -19,10 +19,11 @@ class Settings(Adw.Bin):
         super().__init__()
         self.window = window
         look = boxed_list()
-        self.appearance = Adw.ComboRow(title="外觀", model=Gtk.StringList.new(list(APPEARANCES.values())))
+        self.appearance = Adw.ComboRow(title="顏色模式", model=Gtk.StringList.new(list(APPEARANCES.values())))
         self.appearance.set_selected(list(APPEARANCES).index(config.load_appearance()))
         self.appearance.connect("notify::selected", self._on_appearance)
         look.append(self.appearance)
+        look_note = "選淺色或深色時，從這裡開啟的主控台也會使用。已經開著的主控台要重新開啟。"
 
         managed = boxed_list()
         self.deployment = Adw.ActionRow(title="部署資料夾", subtitle=GLib.markup_escape_text(str(path)))
@@ -38,11 +39,15 @@ class Settings(Adw.Bin):
         about.append(self.project)
 
         note = "改成管理另一個資料夾時，目前這個部署的服務不會停止。"
-        sections = (section("一般", look), section("管理的部署", managed, note), section("關於", about))
+        sections = (section("外觀", look, look_note), section("管理的部署", managed, note), section("關於", about))
         self.set_child(page(box(VERTICAL, *sections, spacing=24)))
 
+    @property
+    def chosen(self) -> str:
+        return list(APPEARANCES)[self.appearance.get_selected()]
+
     def _on_appearance(self, *_) -> None:
-        name = list(APPEARANCES)[self.appearance.get_selected()]
+        name = self.chosen
         theme.set_appearance(name)
         try:
             config.save_appearance(name)

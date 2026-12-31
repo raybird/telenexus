@@ -291,6 +291,18 @@ class WindowTest(DesktopCase):
                 self.until(lambda: opened.called)
             opened.assert_called_once_with("http://localhost:3030/")
 
+    def test_console_uses_the_chosen_appearance(self):
+        self.open()
+        self.addCleanup(theme.set_appearance, "system")
+        with mock.patch.object(launch, "open_console") as opened, mock.patch.object(launch, "check_console"):
+            for index, address in ((2, "http://localhost:3030/?theme=dark"), (1, "http://localhost:3030/?theme=light"), (0, "http://localhost:3030/")):
+                self.window.settings.appearance.set_selected(index)
+                opened.reset_mock()
+                self.press("開啟主控台")
+                self.until(lambda: opened.called)
+                opened.assert_called_once_with(address)
+                self.until(self.window.overview.console.is_sensitive)
+
     def test_operation_started_elsewhere_is_shown(self):
         self.open()
         with progress.operation_lock(self.path):
