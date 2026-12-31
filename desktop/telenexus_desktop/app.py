@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from . import theme
@@ -62,6 +63,7 @@ class Snapshot:
     status: Status | None
     error: OperationError | None
     model: str | None
+    model_problem: tuple[str, datetime] | None
     backups: list[Backup] | None
 
 
@@ -77,7 +79,11 @@ def read_snapshot(path: Path) -> Snapshot:
         return deployment.status()
 
     deployment = Deployment(path)
-    return Snapshot(*attempt(status), attempt(deployment.model)[0], attempt(lambda: list_backups(path))[0])
+    found, error = attempt(status)
+    model = attempt(deployment.model)[0]
+    # 服務停止時沒有在檢查，留下的是舊結果
+    problem = deployment.model_problem(model) if model and found and found.overall != "stopped" else None
+    return Snapshot(found, error, model, problem, attempt(lambda: list_backups(path))[0])
 
 
 class Window(Adw.ApplicationWindow):
@@ -216,7 +222,7 @@ class Window(Adw.ApplicationWindow):
             if epoch == self.epoch:
                 self.refreshing = False
                 if not self.shown_operation or self.elsewhere:
-                    self._show_snapshot(snapshot or Snapshot(None, error, None, None))
+                    self._show_snapshot(snapshot or Snapshot(None, error, None, None, None))
                 if self.refresh_again:
                     self.refresh_again = False
                     self.refresh()
@@ -225,7 +231,7 @@ class Window(Adw.ApplicationWindow):
 
     def _show_snapshot(self, snapshot: Snapshot) -> None:
         self.updates.show_backups(snapshot.backups)
-        self.overview.show_facts(snapshot.model, snapshot.backups)
+        self.overview.show_facts(snapshot.model, snapshot.model_problem, snapshot.backups)
         status, error = snapshot.status, snapshot.error
         if error:
             if self.elsewhere and self.elsewhere["operation"] == "upgrade" and self.elsewhere["status"] == "running":
@@ -456,18 +462,21 @@ class Window(Adw.ApplicationWindow):
         """視窗關閉後，或已經換成管理另一個部署時，不再處理回來的結果。"""
         in_background(work, lambda result, error: None if self.closed else done(result, error))
 
-    def on_console(self, _button) -> None:
-        self.overview.console.set_sensitive(False)
+    def on_console(self, _button, route: str = "") -> None:
+        openers = (self.overview.console, self.overview.change_model)
+        for opener in openers:
+            opener.set_sensitive(False)
         appearance = self.settings.chosen
 
         def work() -> None:
             url = Deployment(self.path).console_url()
             launch.check_console(url)
             # 跟隨系統時不指定，由主控台自己的設定決定
-            launch.open_console(url if appearance == "system" else f"{url}?theme={appearance}")
+            launch.open_console(url + ("" if appearance == "system" else f"?theme={appearance}") + route)
 
         def done(_result, error) -> None:
-            self.overview.console.set_sensitive(True)
+            for opener in openers:
+                opener.set_sensitive(True)
             if error:
                 self._alert("無法開啟主控台", error)
 

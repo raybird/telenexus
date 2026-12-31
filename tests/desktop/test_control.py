@@ -191,6 +191,27 @@ class OperationTest(DesktopCase):
 class OverviewDataTest(DesktopCase):
     """issue 0037 SCN-002～005：總覽、備份清單與步驟時間讀的資料。"""
 
+    def test_model_problem(self):
+        state = self.path / "data/model-health-state.json"
+        failing = {"status": "failing", "signature": "unknown:-1", "since": 1798695631431, "model": "a/b"}
+        since = datetime.fromtimestamp(1798695631.431)
+        for change, words in (
+            ({}, "沒有回應"), ({"signature": None}, "沒有回應"), ({"signature": "upstream-error:500:1"}, "沒有回應"),
+            ({"signature": "quota-exhausted:1"}, "額度用完"), ({"signature": "rate-limited:0"}, "使用量受限"),
+        ):  # fmt: skip
+            state.write_text(json.dumps({**failing, **change}))
+            self.assertEqual(self.deployment.model_problem("a/b"), (words, since), change)
+        # 正常、換過模型、舊版服務沒有記模型，或內容看不懂時都不提示
+        for text in (
+            json.dumps({**failing, "status": "healthy"}), json.dumps({**failing, "model": "c/d"}),
+            json.dumps({key: value for key, value in failing.items() if key != "model"}),
+            json.dumps({**failing, "since": None}), json.dumps({**failing, "since": 1e30}), "[]", "{", "",
+        ):  # fmt: skip
+            state.write_text(text)
+            self.assertIsNone(self.deployment.model_problem("a/b"), text)
+        state.unlink()
+        self.assertIsNone(self.deployment.model_problem("a/b"))
+
     def test_model_in_effect(self):
         override = self.path / "data" / "ai-config.override.yaml"
         self.assertEqual(self.deployment.model(), "mock/a")

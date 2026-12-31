@@ -28,6 +28,9 @@ SERVICE_NAMES = {
     "memoria-ui": "記憶瀏覽介面",
 }
 
+# 服務端健康檢查的失敗種類（signature 冒號前的部分）；沒列出的都是「沒有回應」
+MODEL_PROBLEMS = {"quota-exhausted": "額度用完", "rate-limited": "使用量受限"}
+
 
 class Problem(OperationError):
     """無法操作這個部署。`hint` 說明怎麼處理。"""
@@ -266,6 +269,17 @@ class Deployment:
             if model and not (found[3] and model.lower() in ("null", "~")):
                 return model
         return ""
+
+    def model_problem(self, model: str) -> tuple[str, datetime] | None:
+        """服務端上次檢查這個模型失敗時，回傳說明與開始的時間。讀不到或測的是別的模型就不提示。"""
+        try:
+            state = json.loads((self.path / "data/model-health-state.json").read_text(encoding="utf-8"))
+            if state["status"] != "failing" or state["model"] != model:
+                return None
+            kind = str(state.get("signature")).split(":")[0]
+            return MODEL_PROBLEMS.get(kind, "沒有回應"), datetime.fromtimestamp(state["since"] / 1000)
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            return None
 
     def secrets(self) -> set[str]:
         """服務實際拿到的密碼，包含寫在 Compose 檔而不在 .env 的。"""

@@ -29,16 +29,24 @@ _STOPPED = ("已停止", "尚未建立", "尚未啟動")
 class Stat(Gtk.Box):
     def __init__(self, name: str, icon_name: str) -> None:
         super().__init__(orientation=VERTICAL, spacing=4, hexpand=True, css_classes=["tile", "stat"])
-        self.append(box(HORIZONTAL, icon(icon_name, "muted", size=15), label(name, "muted", "small"), spacing=7))
+        self.head = box(HORIZONTAL, icon(icon_name, "muted", size=15), label(name, "muted", "small", hexpand=True), spacing=7)
+        self.append(self.head)
         self.value = label("", "value")
         self.note = label("", "muted", "small")
         self.append(self.value)
         self.append(self.note)
+        self.alert = label("", "small", hexpand=True)
+        self.warning = box(HORIZONTAL, icon("dialog-warning-symbolic", size=15), self.alert, spacing=7, visible=False, css_classes=["alert"])
+        self.append(self.warning)
         self.put("讀取中")
 
     def put(self, value: str, note: str = "") -> None:
         self.value.set_label(value)
         self.note.set_label(note or " ")
+
+    def warn(self, text: str) -> None:
+        self.alert.set_label(text)
+        self.warning.set_visible(bool(text))
 
 
 class Overview(Gtk.Stack):
@@ -89,6 +97,10 @@ class Overview(Gtk.Stack):
 
         self.work = Stat("執行中的工作", "system-run-symbolic")
         self.model = Stat("目前模型", "starred-symbolic")
+        self.change_model = button("更換", lambda opener: window.on_console(opener, "#/models"), "in-tile")
+        self.change_model.set_tooltip_text("在主控台更換模型")
+        self.change_model.update_property([Gtk.AccessibleProperty.LABEL], ["更換模型"])
+        self.model.head.append(self.change_model)
         self.backup = Stat("最近的備份", "document-save-symbolic")
         self.stats = box(HORIZONTAL, self.work, self.model, self.backup, spacing=12, homogeneous=True)
         self.services = boxed_list()
@@ -132,6 +144,7 @@ class Overview(Gtk.Stack):
         for key, widget in {**self.buttons, "console": self.console}.items():
             widget.set_visible(bool(shown[key]) and not elsewhere)
             (widget.add_css_class if key == primary else widget.remove_css_class)("suggested-action")
+        self.change_model.set_visible(self.console.get_visible())
         self.pair.set_visible(state != "stopped" and not elsewhere)
         self.follow.set_visible(bool(elsewhere))
 
@@ -195,7 +208,8 @@ class Overview(Gtk.Stack):
         else:
             self.work.put(str(work.running), f"另有 {work.pending} 個排隊中" if work.pending else "沒有排隊的工作")
 
-    def show_facts(self, model: str | None, backups: list | None) -> None:
+    def show_facts(self, model: str | None, problem: tuple | None, backups: list | None) -> None:
+        self.model.warn(f"{problem[0]}，{moment(problem[1])} 起" if problem else "")
         if model is None:
             self.model.put(UNKNOWN, "讀不到設定檔")
         elif not model:

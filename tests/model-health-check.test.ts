@@ -11,7 +11,8 @@ import {
   isRealSuccessEvent,
   startModelHealthCheck,
   type HealthCheckOutcome,
-  type HealthState
+  type HealthState,
+  readHealthState
 } from '../src/services/model-health-check.js';
 import { addIssueHook } from '../src/utils/errors.js';
 
@@ -307,6 +308,63 @@ test('AC-10 失敗狀態跨重啟存活,重啟後不重複推首次告警', asyn
   assert.equal(second.sent.length, 0, '重啟後相同故障不應重推');
 });
 
+test('狀態記下測的是哪個模型；換了模型仍失敗時，故障時間重算並重新通知', async () => {
+  const statePath = tempStatePath();
+  const sent: string[] = [];
+  let model = 'vendor/a';
+  let at = 1_000;
+  const check = startModelHealthCheck({
+    connector: { sendMessage: async (_id: string, text: string) => void sent.push(text) } as never,
+    adminUserId: '1',
+    resolveModel: () => model,
+    probe: async () => ({ ok: false, category: 'unknown', message: '逾時' }),
+    statePath,
+    intervalMs: 0,
+    now: () => at
+  });
+  await check.runOnce();
+  at = 2_000;
+  await check.runOnce();
+  assert.equal(readHealthState(statePath)?.model, 'vendor/a');
+  assert.equal(readHealthState(statePath)?.since, 1_000);
+  assert.equal(sent.length, 1);
+
+  model = 'vendor/b';
+  at = 3_000;
+  await check.runOnce();
+  assert.equal(readHealthState(statePath)?.model, 'vendor/b');
+  assert.equal(readHealthState(statePath)?.since, 3_000);
+  assert.equal(sent.length, 2);
+  assert.match(sent[1] ?? '', /vendor\/b/);
+});
+
+test('升級前的狀態沒有記模型時，沿用原本的故障時間，不重複通知', async () => {
+  const statePath = tempStatePath();
+  const sent: string[] = [];
+  const options = {
+    connector: { sendMessage: async (_id: string, text: string) => void sent.push(text) } as never,
+    adminUserId: '1',
+    resolveModel: () => 'vendor/a',
+    probe: async () => ({ ok: false, category: 'unknown', message: '逾時' }) as const,
+    statePath,
+    intervalMs: 0
+  };
+  await startModelHealthCheck({ ...options, now: () => 1_000 }).runOnce();
+  const { model: _model, ...old } = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  fs.writeFileSync(statePath, JSON.stringify(old));
+  await startModelHealthCheck({ ...options, now: () => 2_000 }).runOnce();
+  assert.equal(readHealthState(statePath)?.since, 1_000);
+  assert.equal(sent.length, 1);
+});
+
+test('停用檢查時清掉先前的結果，避免一直顯示舊的失敗', () => {
+  const statePath = tempStatePath();
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  fs.writeFileSync(statePath, '{"status":"failing","since":1}');
+  startModelHealthCheck({ resolveModel: () => 'vendor/a', statePath, enabled: false });
+  assert.equal(fs.existsSync(statePath), false);
+});
+
 test('AC-11 週期內有真實成功流量時跳過 ping', async () => {
   const { sent, connector } = fakeConnector();
   let probed = 0;
@@ -529,7 +587,10 @@ test('英文內容裡的 gone 不得被誤判成模型下架', () => {
 test('收緊裸 Gone 之後,真實下架 stderr 仍判得出來', () => {
   // 真實 stderr 裡 410 與 end of life 各命中 3 次,移除裸 Gone 不影響偵測能力。
   assert.equal(interpretProbeOutput(0, EOL_STDERR).ok, false);
-  assert.equal(classifyFailure('Gone: {"status":410,"detail":"...end of life..."}'), 'model-invalid');
+  assert.equal(
+    classifyFailure('Gone: {"status":410,"detail":"...end of life..."}'),
+    'model-invalid'
+  );
 });
 
 test('裸 Gone 誤觸的那一刻,正確的結構化欄位就躺在旁邊', () => {

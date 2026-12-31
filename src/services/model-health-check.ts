@@ -53,6 +53,8 @@ export type HealthState = {
   /** 目前狀態的起始時間,用來算故障持續多久 */
   since: number;
   lastAlertAt: number;
+  /** 這個結果測的是哪個模型。換模型之後到下次檢查之前,舊結果不能算在新模型頭上。 */
+  model?: string;
 };
 
 export type AlertKind = 'none' | 'new-failure' | 'changed-failure' | 'reminder' | 'recovered';
@@ -197,7 +199,8 @@ function readState(statePath: string): HealthState | null {
       status: parsed.status,
       signature: typeof parsed.signature === 'string' ? parsed.signature : null,
       since: typeof parsed.since === 'number' ? parsed.since : 0,
-      lastAlertAt: typeof parsed.lastAlertAt === 'number' ? parsed.lastAlertAt : 0
+      lastAlertAt: typeof parsed.lastAlertAt === 'number' ? parsed.lastAlertAt : 0,
+      ...(typeof parsed.model === 'string' ? { model: parsed.model } : {})
     };
   } catch {
     return null;
@@ -471,6 +474,15 @@ export async function defaultProbe(model: string, timeoutMs: number): Promise<He
 }
 
 /** 供 context snapshot 讀取目前狀態;讀不到就回 null（尚未跑過第一次檢查）。 */
+/** 停用檢查後不會再更新,留著會讓狀態頁與桌面程式一直顯示舊的失敗。 */
+function clearState(statePath: string): void {
+  try {
+    fs.rmSync(statePath, { force: true });
+  } catch (error) {
+    recordRuntimeIssue('model-health:state-write', error);
+  }
+}
+
 export function readHealthState(statePath: string): HealthState | null {
   return readState(statePath);
 }
@@ -515,6 +527,8 @@ export function startModelHealthCheck(options: ModelHealthCheckOptions): {
 
   let timer: NodeJS.Timeout | null = null;
 
+  if (!enabled) clearState(statePath);
+
   // 整段包起來:這個函式跑在 bootstrap 內與 interval callback 中,兩處都以 void 丟棄 promise。
   // 任何漏網的 reject 都會變成 unhandled rejection —— 不能讓自檢把主服務帶下去。
   const runOnce = async (): Promise<void> => {
@@ -554,9 +568,11 @@ export function startModelHealthCheck(options: ModelHealthCheckOptions): {
       );
     }
 
-    const prev = readState(statePath);
+    let prev = readState(statePath);
+    // 換了模型仍然失敗是另一個故障:兩個模型都逾時時簽章相同,不分開就不會通知,起始時間也不對。
+    if (!outcome.ok && prev?.model !== undefined && prev.model !== model) prev = null;
     const decision = decideAlert(prev, outcome, at, remindMs);
-    writeState(statePath, decision.nextState);
+    writeState(statePath, { ...decision.nextState, model });
 
     if (decision.alert === 'none') return;
     if (!connector || !adminUserId) return;

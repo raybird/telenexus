@@ -4,6 +4,7 @@
 設定 SHOTS=<目錄> 會把每個畫面存成 PNG。
 """
 
+import json
 import os
 import re
 import signal
@@ -604,6 +605,48 @@ class LookTest(WindowTest):
         self.assertEqual(self.stat("backup"), ("今天 00:00", "升級前自動建立"))
         self.assertEqual(self.texts().count("3 天"), 3)
         self.assertTrue(self.sees("保存與搜尋過去的對話"))
+
+    def test_model_that_does_not_respond(self):
+        (self.path / "data/ai-config.override.yaml").write_text("model: vendor/broken\n")
+        since = datetime.now().replace(hour=0, minute=5, second=0, microsecond=0)
+        (self.path / "data/model-health-state.json").write_text(
+            json.dumps({"status": "failing", "signature": "unknown:1", "since": since.timestamp() * 1000, "model": "vendor/broken"})
+        )
+        self.open()
+        self.until(lambda: self.sees("服務正常執行中"))
+        self.assertEqual(self.stat("model"), ("broken", "vendor"))
+        overview = self.window.overview
+        self.assertEqual(overview.model.alert.get_label(), "沒有回應，今天 00:05 起")
+        self.assertTrue(overview.model.warning.get_visible())
+        self.shot("30-模型沒有回應")
+        with mock.patch.object(launch, "open_console") as opened, mock.patch.object(launch, "check_console"):
+            self.press("更換")
+            self.until(lambda: opened.called)
+            opened.assert_called_once_with("http://localhost:3030/#/models")
+            self.window.settings.appearance.set_selected(2)
+            self.addCleanup(theme.set_appearance, "system")
+            self.until(overview.change_model.is_sensitive)
+            opened.reset_mock()
+            self.press("更換")
+            self.until(lambda: opened.called)
+            opened.assert_called_once_with("http://localhost:3030/?theme=dark#/models")
+        # 換好之後立刻不再提示，不等下一次檢查
+        (self.path / "data/ai-config.override.yaml").write_text("model: vendor/works\n")
+        self.window.refresh()
+        self.until(lambda: self.stat("model") == ("works", "vendor"))
+        self.assertFalse(overview.model.warning.get_visible())
+
+    def test_stopped_services_do_not_show_an_old_model_problem(self):
+        (self.path / "data/model-health-state.json").write_text(
+            json.dumps({"status": "failing", "signature": "unknown:1", "since": 1798695631431, "model": "mock/a"})
+        )
+        for name in SERVICES:
+            self.set_box(name, state="exited")
+        self.open()
+        self.until(lambda: self.sees("服務已停止"))
+        self.assertEqual(self.stat("model"), ("a", "mock"))
+        self.assertFalse(self.window.overview.model.warning.get_visible())
+        self.assertFalse(self.window.overview.change_model.get_visible())
 
     def test_unreadable_information_is_not_guessed(self):
         self.set_state(work={"telenexus": [None], "agent-runner": [None]})
@@ -1245,6 +1288,9 @@ class LookTest(WindowTest):
 
     def test_every_page_fits_the_smallest_window(self):
         (self.path / "data/ai-config.override.yaml").write_text("model: openrouter/deepseek-v4-flash-long-name-free\n")
+        (self.path / "data/model-health-state.json").write_text(json.dumps({
+            "status": "failing", "signature": "unknown:1", "since": 1798695631431, "model": "openrouter/deepseek-v4-flash-long-name-free",
+        }))  # fmt: skip
         self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
         self.open()
         self.until(lambda: self.sees("沒有排隊的工作"))

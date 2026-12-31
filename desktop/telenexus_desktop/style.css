@@ -28,6 +28,9 @@
   font-size: 1.25em;
   font-weight: 700;
 }
+.stat .alert {
+  color: var(--tn-danger);
+}
 list.boxed-list {
   border-radius: 14px;
   box-shadow: 0 0 0 1px var(--tn-line);
@@ -101,6 +104,13 @@ button.action:not(.suggested-action) {
 }
 button.action:not(.suggested-action):hover {
   background: var(--tn-surface-2);
+}
+/* 和旁邊的小字同高，三個方塊的內容才會對齊 */
+button.action.in-tile {
+  padding: 1px 10px;
+  margin: -4px 0;
+  min-height: 0;
+  font-size: 0.9em;
 }
 
 .navigation-sidebar > row {

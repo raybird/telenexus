@@ -73,6 +73,7 @@ prompt 必須是明確的最小指令 —— 用 `ping` 會讓 agent 當成任�
 | 轉換 | 行為 |
 |---|---|
 | 健康 → 失敗 | **立刻推播**，含失敗類別與原始錯誤片段 |
+| 失敗 → 失敗（換了模型） | 視為新的故障：推播並重算起始時間（2026-12-31，issue 0037） |
 | 失敗 → 失敗（相同簽章） | 不推播，但每隔 `MODEL_HEALTH_REMIND_MS`（預設 6 小時）推一則「仍未恢復」提醒 |
 | 失敗 → 失敗（**不同**簽章） | **立刻推播** —— 錯誤性質改變了（如 model-not-found 變成認證失敗），是新資訊 |
 | 失敗 → 健康 | **推播恢復通知**，含故障持續時間 |
@@ -119,7 +120,7 @@ runner 沒有 Telegram connector，因此：
 | `src/runner.ts` | `server.listen()` callback 後啟動；SIGINT/SIGTERM handler 清除 timer；僅記錄不推播 |
 | `src/services/context-snapshots.ts` | `provider-status.md` 增加「模型健康狀態」與「最近一次檢查時間」欄位 |
 | `.env.example` | 新增 `MODEL_HEALTH_CHECK_ENABLED`（true）、`MODEL_HEALTH_CHECK_INTERVAL_MS`（3600000）、`MODEL_HEALTH_CHECK_TIMEOUT_MS`（120000）、`MODEL_HEALTH_REMIND_MS`（21600000） |
-| `data/model-health-state.json` | 新增。健康狀態機（目前狀態、失敗簽章、故障起始時間、最後推播時間），跨重啟存活。屬使用者狀態，`install.sh` 不覆蓋 |
+| `data/model-health-state.json` | 新增。健康狀態機（目前狀態、失敗簽章、故障起始時間、最後推播時間，2026-12-31 起加上測的模型），停用檢查時刪除，跨重啟存活。屬使用者狀態，`install.sh` 不覆蓋 |
 
 **不可觸及**：`error-alerter.ts` 的視窗邏輯、既有 `recordRuntimeIssue` 的 scope 命名慣例、circuit breaker 行為、`Scheduler`。
 
