@@ -1,6 +1,6 @@
 {
   "name": "telenexus",
-  "version": "2.50.1",
+  "version": "2.50.2",
   "description": "",
   "type": "module",
   "main": "index.js",
