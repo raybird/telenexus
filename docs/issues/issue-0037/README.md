@@ -28,6 +28,7 @@ GitHub：https://github.com/raybird/telenexus/issues/37
 
 - [implementation-plan.md](./implementation-plan.md)
 - 樣稿（資料是示意）：[總覽淺色](./design/b-light.webp)、[總覽深色](./design/b-dark.webp)、[升級淺色](./design/b-up-light.webp)、[升級深色](./design/b-up-dark.webp)、[服務停止](./design/b-stop-light.webp)
+- [第一階段的驗證紀錄](./evidence/verification.md)
 
 ## 涉及檔案
 
@@ -146,4 +147,4 @@ Feature: 桌面控制程式有一致、專業的外觀，常用資訊一眼就�
 **建立日期**: 2026-12-31  
 **分級**: Medium  
 **風險**: Medium  
-**狀態**: 規劃中
+**狀態**: 審查中
