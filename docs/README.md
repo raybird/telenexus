@@ -36,6 +36,7 @@
 - [Issue 0036：桌面控制程式的一行指令安裝與自我更新](./issues/issue-0036/README.md)
 - [Issue 0037：桌面控制程式專業化外觀](./issues/issue-0037/README.md)
 - [Issue 0038：模型狀態說明與執行紀錄遮蔽的小修正](./issues/issue-0038/README.md)
+- [Issue 0039：執行紀錄補上剩下的金鑰遮蔽缺口](./issues/issue-0039/README.md)
 
 ### 我想看網頁工具替換方案
 
