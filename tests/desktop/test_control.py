@@ -171,6 +171,25 @@ class OperationTest(DesktopCase):
         data = progress.read_progress(self.path)
         self.assertEqual(data["detail"], "port is already allocated ***")
 
+    def test_colored_output_of_a_failure_is_redacted(self):
+        """issue 0039 AC-8。容器的紀錄可能有顏色碼；詳細輸出和執行紀錄用相同的遮蔽，分行與順序不變。"""
+        self.set_state(fail={"up": "\n".join((
+            "\x1b[32m第一行\x1b[0m", "a web-\x1b[31msecret\x1b[0m b", f"abc\x1b[32msk-{KEY} c", "", f"金鑰Bearer {KEY} d",
+            f"\\u001b[32msk-{KEY} e", "x\ty\x07z",
+        ))})  # fmt: skip
+        for operation in ("start", "restart"):
+            self.assertFalse(worker.execute(self.path, operation))
+            detail = progress.read_progress(self.path)["detail"]
+            self.assertEqual(detail.split("\n"), ["第一行", "a *** b", "abc*** c", "", "金鑰Bearer *** d", "\\u001b[32m*** e", "x\tyz"])
+
+    def test_colored_logs_of_an_unhealthy_service_are_redacted(self):
+        """issue 0039 AC-8。服務不正常時，詳細輸出是容器最近的紀錄。"""
+        self.patch(mock.patch.object(worker, "READY_TIMEOUT", 0.05))
+        self.set_state(health_after_up={"agent-runner": "unhealthy"})
+        with mock.patch.object(Deployment, "recent_logs", return_value="a | web-\x1b[31msecret\nb | 好"):
+            self.assertFalse(worker.execute(self.path, "restart"))
+        self.assertEqual(progress.read_progress(self.path)["detail"], "a | ***\nb | 好")
+
     def test_secret_cut_by_the_length_limit_is_still_masked(self):
         """很長的輸出只留最後一段；密碼剛好在切開的位置時，也不能留下後半截。"""
         for shown in range(1, 40, 6):
@@ -302,6 +321,11 @@ class OverviewDataTest(DesktopCase):
 
 
 STAMP = "2026-01-01T00:00:00.000000000Z"
+KEY = "Ab1_" * 6
+KEYS = {  # 只能靠格式辨認的金鑰，以及遮蔽後的樣子
+    f"sk-{KEY}": "***", f"ghp_{KEY}": "***", "AI" + f"za{KEY}": "***", "AK" + "IAABCDEFGHIJKLMNOP": "***", f"xai-{'Ab1' * 8}": "***",
+    f"eyJhbGciOiJI.{KEY}.{KEY}": "***", f"Bearer {KEY}": "Bearer ***", f"Basic {KEY}==": "Basic ***", "pass=correct-horse": "pass=***",
+}  # fmt: skip
 
 
 class LogsTest(DesktopCase):
@@ -391,6 +415,23 @@ class LogsTest(DesktopCase):
         lines = read_logs(self.deployment, "telenexus").lines
         self.assertEqual([line.text for line in lines], ["進度 10%", "*** 結尾", "***"])
         self.assertEqual({line.stamp[17:19] for line in lines}, {"01"})
+
+    def test_control_characters_before_a_key(self):
+        """issue 0039 AC-2。看不見的字元前後不是同一個詞；拿掉之後，後面的金鑰仍要認得出來。"""
+        gaps = ("\x1b[32m", "\x1b[0m", "\x1b[1;31m", "\x1b[K", "\x1b]0;標題\x07", "\x07", "\x00", "\x08", "\x7f", "\x1b[0m\x07\x1b[32m", "\x0c\x1b[32m")
+        for front in ("abc", "123", "task-"):
+            texts, expected = [], []
+            for gap in gaps:
+                for text, masked in KEYS.items():
+                    texts.append(f"{front}{gap}{text}\x1b[0m 後面")
+                    expected.append(f"{front}{masked} 後面")
+            self.set_state(logs={"telenexus": [["stdout", f"{STAMP} {text}"] for text in texts]})
+            self.assertEqual(self.texts("telenexus"), expected)
+
+    def test_key_after_a_separator_with_a_color_inside(self):
+        """金鑰在換頁後面，中間又夾著顏色碼：全部接起來認不出開頭，在每個縫隙分開又太短。"""
+        self.set_state(logs={"telenexus": [["stdout", f"{STAMP} abc\x0csk-{KEY[:8]}\x1b[0m{KEY} 後面"]]})
+        self.assertEqual(self.texts("telenexus"), ["abc*** 後面"])
 
     def test_line_separators_in_an_error_are_redacted_too(self):
         self.set_state(environment={"EXTRA_SECRET": "only-in-compose"}, logs_break=["telenexus"])
@@ -610,12 +651,89 @@ class RedactorTest(DesktopCase):
         ):  # fmt: skip
             self.assertEqual(redact(text), text)
 
+    def test_keys_right_after_text_in_other_languages(self):
+        """issue 0039 AC-1，網址是 AC-7。"""
+        redact = Redactor(self.path / ".env")
+        for front in ("金鑰", "，請用", "キー", "clé", "ключ"):
+            for text, expected in {**KEYS, "https://me:correct-horse@host": "https://me:***@host"}.items():
+                self.assertEqual(redact(f"{front}{text} 後面"), f"{front}{expected} 後面")
+
+    def test_masking_one_key_does_not_uncover_another(self):
+        """issue 0039 AC-1、AC-5。Basic 會把 password= 當成自己的內容；遮掉它之後，後面真正的密碼仍要遮蔽。"""
+        redact = Redactor(self.path / ".env")
+        for text in ('請用Basic password="correct-horse"', '請用Bearer password-is="x" password="correct-horse"', "請用Basic token-1=a,password=correct-horse"):
+            self.assertNotIn("correct", redact(text), text)
+        # 操作的輸出原本就遮得到：接起來時，前一個金鑰會連 token 一起遮掉；分開時，會在顏色碼的地方斷掉
+        self.assertEqual(redact(f"sk-{KEY}\x1b[0mtoken=correct\x1b[32m-horse 後面"), "***=*** 後面")
+        self.assertEqual(redact(f"sk-{KEY}\x1b[0m--token correct\x07-horse 後面"), "*** *** 後面")
+        # 顏色碼在最前面：拿掉之後 Basic 變成一個詞，會把 password= 當成自己的內容
+        self.assertEqual(redact('\x1b[KBasic password="correct-horse"'), 'Basic ***"***"')
+
+    def test_characters_used_internally_are_removed(self):
+        redact = Redactor(self.path / ".env")
+        self.assertEqual(redact("一\ufdd0二 web-\ufdd0secret \ufdd0"), "一二 *** ")
+
+    def test_written_control_characters_before_a_key(self):
+        """issue 0039 AC-3 與 AC-7。紀錄裡的 JSON 把控制字元寫成文字，它的最後一個字不是金鑰前面的文字。"""
+        redact = Redactor(self.path / ".env")
+        issue = ("\\f", "\\b", "\\v", "\\u0007", "\\u001b[32m", "\\u001B[0m", "\\u001b[1;31m", "\\u001b[K", "\\x1b[32m", "\\x1B[38;5;12m")
+        similar = ("\\e[32m", "\\033[1;31m", "\\u{1b}[32m", "\\0", "\\x07", "\\u000a", "\\u000A", "\\u91d1", "\\\\u001b[32m", "\\\\f", "\\r\\u001b[0m")
+        for escape in (*issue, *similar, "\\n", "\\r", "\\t"):
+            for text, expected in {**KEYS, "https://me:correct-horse@host": "https://me:***@host"}.items():
+                self.assertEqual(redact(f'{{"text":"abc{escape}{text} 後面"}}'), f'{{"text":"abc{escape}{expected} 後面"}}')
+
+    def test_written_colors_between_a_name_and_its_value(self):
+        """issue 0039 AC-7。"""
+        redact = Redactor(self.path / ".env")
+        for text, expected in {
+            r"token=\u001b[32mcorrect-horse\u001b[39m": r"token=\u001b[32m***\u001b[39m",
+            r"\u001b[36mtoken\u001b[39m=\u001b[32mcorrect-horse\u001b[39m": r"\u001b[36mtoken\u001b[39m=\u001b[32m***\u001b[39m",
+            r"token: \x1b[32m'correct-horse'\x1b[39m": r"token: \x1b[32m'***'\x1b[39m",
+            r"Bearer \u001b[32mcorrect-horse\u001b[0m ok": r"Bearer \u001b[32m***\u001b[0m ok",
+            r"--token \e[32mcorrect-horse\e[0m ok": "--token *** ok",
+        }.items():
+            self.assertEqual(redact(text), expected)
+        self.assertNotIn("correct", redact(r"Authorization: \u001b[32mBearer correct-horse"))
+
+    def test_ordinary_text_around_gaps_stays(self):
+        """issue 0039 AC-4。"""
+        redact = Redactor(self.path / ".env")
+        names = ("task-runner-service-started", "disk-health-cleanup-finished")
+        for text in (
+            r"C:\foo\bar", r"C:\bin\tool", r"C:\ask-questions-and-answers", r"C:\apk-mirror-downloads-2026", r"C:\ark-survival-evolved-save",
+            r"C:\btask-runner-service-started", r"C:\fdisk-health-cleanup-finished", r"C:\foosk-runner-service-started",
+            r"\bsk-[A-Za-z0-9]{16,}\b", r"\bBearer\s+\S+", r"\b(?:basic|bearer)\b", r"\bcompass: north-east", r"\u001b[32mmonkey: banana-split",
+            "使用Basic authentication", "請帶Bearer 驗證", "使用Bearer token 驗證", "前往https://example.com/path", "聯絡https://user@example.com",
+            r"Missing api_key:\n2026-01-01T00:00:00Z", r"token: \u001b[33mundefined\u001b[39m", r"tokens: \u001b[33m128000\u001b[39m",
+            *(front + name for name in names for front in ("金鑰", r"\f", r"\b", r"\u0007", r"\u001b[32m", r"\x1b[0m", r"\e[1;31m")),
+        ):  # fmt: skip
+            self.assertEqual(redact(text), text)
+        for name in names:
+            for color in ("\x1b[32m", "\x1b[0m", "\x07"):
+                self.assertEqual(redact.line(f"{color}{name}{color} 好"), f"{name} 好")
+        for value in ("undefined", "12", "true"):
+            self.assertEqual(redact.line(f"token: \x1b[33m{value}\x1b[39m 好"), f"token: {value} 好")
+
     def test_long_lines_do_not_stall(self):
         redact = Redactor(self.path / ".env")
-        for text in ("a." * 40000, "a-b." * 20000, "eyJ" * 20000, "eyJa-" * 12000, "--key" * 12000, "token=" * 12000, "://" * 20000, "sk-" * 20000, "x" * 80000, "token:" + "," * 60000, "\\n" * 40000, "\\nsk-" * 16000, "\\neyJ" * 16000, "\\nbasic " * 10000, "\\npass" * 13000):
+        for text in ("a." * 40000, "a-b." * 20000, "eyJ" * 20000, "eyJa-" * 12000, "--key" * 12000, "token=" * 12000, "://" * 20000, "sk-" * 20000, "x" * 80000, "token:" + "," * 60000, "\\n" * 40000, "\\nsk-" * 16000, "\\neyJ" * 16000, "\\nbasic " * 10000, "\\npass" * 13000, *(
+            part * (80000 // len(part)) for part in (
+                "中Bearer ", "中a", "中", "\\", "\\b", "\\fsk-", "\\u0007sk-", "\\u001b[32m", "\\u001b[32msk-", "\\u001b[32mtoken=", "\\u001b[", "\\x1b[;;;;",
+                "\x1b[32m", "\x1b[32msk-", "\x1b[32meyJa-", "\x07", "a\x07", "\x1b]", "\x0c\x1b[32m\\bsk-", '{"level":"info","msg":"done\\n","ms":12} ',
+            )
+        )):  # fmt: skip
             before = time.perf_counter()
             redact(text)
             self.assertLess(time.perf_counter() - before, 0.5, text[:10])
+
+    def test_a_full_page_of_logs_does_not_stall(self):
+        """issue 0039 AC-6。四個服務各 500 行。"""
+        redact = Redactor(self.path / ".env")
+        lines = ["[Telegram] editMessage chat=1 succeeded (430ms)", '{"level":"info","msg":"done\\nnext","ms":12}', "\x1b[32mINFO\x1b[0m started on port 3030", "一般的中文紀錄 " * 12]
+        before = time.perf_counter()
+        for line in lines * 500:
+            redact.line(line)
+        self.assertLess(time.perf_counter() - before, 0.5)
 
     def test_values_that_are_not_secrets_stay(self):
         (self.path / ".env").write_text("AUTH_ENABLED=true\nKEY=abc\n")

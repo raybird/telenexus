@@ -257,14 +257,31 @@ class WindowTest(DesktopCase):
     def test_failed_start_stays_until_acknowledged(self):
         for name in SERVICES:
             self.set_box(name, state="exited")
-        self.set_state(fail={"up": "port is already allocated"})
+        self.set_state(fail={"up": "port is already allocated\nweb-\x1b[31msecret\x1b[0m 結尾"})
         self.open()
         self.press("啟動")
         self.until(lambda: self.sees("啟動服務失敗"))
         self.assertTrue(self.window.overview.operation.detail.get_visible())
-        self.assertIn("port is already allocated", self.details()[0])
+        self.assertIn("port is already allocated\n*** 結尾", self.details()[0])  # issue 0039 AC-8：夾著顏色碼的密碼
         self.press("完成")
         self.until(lambda: self.sees("服務已停止"))
+
+    def test_errors_shown_by_the_window_are_redacted(self):
+        """issue 0039 AC-8。對話框、總覽與執行紀錄頁的錯誤內容都用相同的遮蔽。"""
+        key = "Ab1_" * 6
+        error = OperationError("訊息web-\x1b[31msecret", f"第一行\nabc\x1b[32msk-{key} 後面")
+        self.open()
+        self.window._alert("失敗", error)
+        self.assertEqual(self.dialog().get_body(), "訊息***\n\n第一行\nabc*** 後面")
+        self.press("關閉")
+        self.until(lambda: self.window.get_visible_dialog() is None)
+        with mock.patch.object(Deployment, "status", side_effect=OperationError("讀不到服務", error.detail)):
+            self.until(lambda: self.sees("讀不到服務"))
+            self.assertTrue(self.sees("第一行\nabc*** 後面"))
+            self.assertFalse(self.sees(key))
+        with mock.patch("telenexus_desktop.log_view.read_logs", side_effect=OperationError("讀不到執行紀錄。", error.detail)):
+            self.go("執行紀錄")
+            self.until(lambda: self.sees("讀不到執行紀錄。\n\n第一行\nabc*** 後面"))
 
     def test_latest_version_and_offline(self):
         self.open()

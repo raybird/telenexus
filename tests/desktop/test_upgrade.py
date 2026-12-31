@@ -304,6 +304,19 @@ class FailureAfterInstallTest(UpgradeCase):
             self.assertNotIn("AAAA", "".join(path.read_text() for path in self.path.glob("backups/*/upgrade.log")))
             shutil.rmtree(self.path / "backups")
 
+    def test_colored_output_is_redacted_on_screen_and_in_the_log(self):
+        """issue 0039 AC-8。安裝程式的輸出會寫進 upgrade.log 與詳細輸出，兩處都不能留下夾著顏色碼的密碼。"""
+        key = "Ab1_" * 6
+        lines = ("\x1b[1m開始\x1b[0m", "a web-\x1b[31msecret\x1b[0m b", f"abc\x1b[32msk-{key} c", f"金鑰Bearer {key} d", f"\\u001b[32msk-{key} e")
+        (self.path / "output.txt").write_text("\n".join(lines) + "\n")
+        self.installer = "cat output.txt; exit 1\n"
+        data = self.upgrade()
+        shown = "開始\na *** b\nabc*** c\n金鑰Bearer *** d\n\\u001b[32m*** e"
+        self.assertEqual(data["detail"], shown)
+        log = (self.backups()[0] / "upgrade.log").read_text()
+        self.assertEqual(log.count(shown), 2, "執行時與失敗時各記一次")
+        self.assertNotIn("\x1b", log)
+
     def test_restore_command_is_recorded_before_installing(self):
         """程序在套用途中被強制終止時，畫面仍要有退回命令。"""
         seen = []

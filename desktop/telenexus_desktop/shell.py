@@ -92,14 +92,28 @@ _PATTERNS = (
     re.compile(rf"""({_NAME}{_IS}\\*(["']))(?:(?!\2)[^\n\\]|\\(?!["'])){{4,}}""", re.IGNORECASE),  # 有引號：到引號為止
     re.compile(rf"""({_NAME}{_IS})(?!(?:undefined|null|true|false|none)(?![\w-]))[^\s"'&\\]{{5,}}[^\s"'&\\,;]""", re.IGNORECASE),
 )  # fmt: skip
-_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.")
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-_HIDDEN = "\ufdd0"  # 暫時代表一個遮掉的字；Unicode 保留給程式內部使用，文字裡不會有
+_BREAKS = r"\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029"  # splitlines() 會分行的字元；顏色碼不跨行
+_ANSI = re.compile(rf"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b{_BREAKS}]*(?:\x07|\x1b\\)|\x1b[^{_BREAKS}]")
+_HIDDEN = "\ufdd0"  # 暫時代表一個遮掉的字；Unicode 保留給程式內部使用，文字裡就算有，也當成控制字元拿掉
+_CONTROL = re.compile(rf"[\x00-\x08\x0b-\x1f\x7f-\x9f{_HIDDEN}]")
+_UNSEEN = re.compile(rf"{_ANSI.pattern}|{_CONTROL.pattern}|[{_BREAKS}]")
+# 縫隙：前後不是同一個詞。看不見的字元，以及中文等文字和英文、數字的交界
+_GAP = re.compile(rf"(?:{_UNSEEN.pattern})+|(?<=[^\x00-\x7f])(?=[A-Za-z0-9])")
+# 寫成文字的顏色碼與控制字元，例如 JSON 的 \u001b[32m 與 \f。不含 \a：JSON 沒有這種寫法，加進來會遮掉 C:\ask-… 這類路徑
+_WRITTEN_COLOR = re.compile(r"\\(?:u001b|x1b|u\{1b\}|e|033)\[[0-?]*[ -/]*[@-~]", re.IGNORECASE)
+_WRITTEN = re.compile(r"\\(?:[bfnrtv]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|u\{[0-9A-Fa-f]{1,6}\}|0[0-7]{0,2})")
 
 
 def _visible_parts(text: str) -> list[str]:
     """拿掉顏色碼與控制字元。換頁、U+2028 這些 splitlines() 會分行的字元，在那裡分成幾段。"""
     return [_CONTROL.sub("", _ANSI.sub("", part)) for part in text.splitlines()]
+
+
+def _apart(text: str) -> str:
+    """在每個縫隙用換行分開。寫成文字的顏色碼與控制字元會顯示出來，所以換成一樣長的空白或歸位字元，位置才對得上。"""
+    text = "\n".join(filter(None, _GAP.split(text)))
+    text = _WRITTEN_COLOR.sub(lambda found: " " * len(found[0]), text)  # 顏色碼可以夾在名稱與內容之間，和空白一樣
+    return _WRITTEN.sub(lambda found: "\r" * len(found[0]), text)
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -135,23 +149,34 @@ class Redactor:
         self._secrets = sorted(secrets, key=len, reverse=True)
 
     def __call__(self, text: str) -> str:
-        return self._replace(text, lambda _secret: "***")
+        return "\n".join(self.line(line, original=True) for line in text.split("\n"))
 
-    def line(self, text: str) -> str:
-        """一行紀錄：拿掉顏色碼與控制字元，再遮蔽。
+    def line(self, text: str, original: bool = False) -> str:
+        """一行文字：拿掉顏色碼與控制字元，再遮蔽。
 
-        在換頁等字元的地方接起來，才認得出被它拆開的密碼；分開看，才認得出緊接在它後面的金鑰。任一種認出來的都要遮蔽。
+        同一行用三種方式各看一次，任一種認出來的都要遮蔽：接起來，才認得出被拆開的密碼；在換頁等字元、
+        以及在每個縫隙分開，才認得出緊接在其他文字後面的金鑰。不能改成放寬樣式：樣式依序套用，
+        前面的多遮了一段，後面的可能就認不出真正的密碼。
+
+        original 再多看一次還留著顏色碼的原文：操作的輸出一直是這樣看的，少了它會漏掉原本遮得到的內容。
+        執行紀錄不用：顏色碼會被算成內容，`token: undefined` 有顏色時也會遮掉。
         """
         parts = _visible_parts(text)
-        if len(parts) < 2:
-            return self("".join(parts))
+        shown = "".join(parts)
+        views = dict.fromkeys((shown, "\n".join(filter(None, parts)), _apart(text)))  # 相同的只看一次
+        original = original and text != shown
+        if len(views) == 1 and not original:
+            return self._replace(shown, lambda _secret: "***")
 
         def hide(secret: str) -> str:
-            return re.sub(r"[^\n]", _HIDDEN, secret)  # 長度不變，兩種結果才能逐字對照
+            return re.sub(r"[^\n]", _HIDDEN, secret)  # 長度不變，各種結果才能逐字對照
 
-        whole = self._replace("".join(parts), hide)
-        apart = self._replace("\n".join(parts), hide).replace("\n", "")  # 樣式都不跨行，換行就等於分開看
-        text = "".join(one if one == other else _HIDDEN for one, other in zip(whole, apart, strict=True))
+        seen = [self._replace(view, hide).replace("\n", "") for view in views]  # 樣式都不跨行，換行就等於分開看
+        if original:
+            masked = self._replace(text, hide)
+            ends = [0, *(end for found in _UNSEEN.finditer(text) for end in found.span()), len(text)]
+            seen.append("".join(masked[start:end] for start, end in zip(ends[::2], ends[1::2], strict=True)))  # 照原文的位置拿掉看不見的字元
+        text = "".join(_HIDDEN if _HIDDEN in same else same[0] for same in zip(*seen, strict=True))
         return re.sub(f"{_HIDDEN}+", "***", text)
 
     def _replace(self, text: str, hide: Callable[[str], str]) -> str:

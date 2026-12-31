@@ -60,5 +60,5 @@ def read_logs(deployment: Deployment, service: str | None = None) -> Logs:
                 lines.append(Line(stamp, title, text if len(text) <= LINE_LIMIT else f"{text[:LINE_LIMIT]}…（以下省略）"))
     if reason and not lines:
         # 讀到一半才失敗時，錯誤內容包含已經讀到的紀錄，一樣要遮蔽
-        raise OperationError("讀不到執行紀錄。", "\n".join(redact.line(line) for line in (reason.detail or reason.message).split("\n"))) from reason
+        raise OperationError("讀不到執行紀錄。", redact(reason.detail or reason.message)) from reason
     return Logs(sorted(lines, key=lambda line: line.stamp), unreadable)
