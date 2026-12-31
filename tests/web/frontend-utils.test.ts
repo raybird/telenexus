@@ -13,7 +13,7 @@ const { formatRunTime, runnerSuccessRate } = await load('utils/format.js');
 const { createHistoryPager } = await load('utils/history-pager.js');
 const { describeModelHealth } = await load('views/status.js');
 
-test('issue 0038 AC-2：狀態頁照實顯示模型健康，尚未檢查這個模型時不標成有問題', () => {
+test('issue 0038 AC-2、AC-5：狀態頁照實顯示模型健康，尚未檢查時不標成有問題', () => {
   const empty = {
     runtime: '',
     scheduler: '',
@@ -35,6 +35,8 @@ test('issue 0038 AC-2：狀態頁照實顯示模型健康，尚未檢查這個�
     bad: true
   });
   assert.deepEqual(describeModelHealth(undefined), { text: '尚未檢查', bad: false });
+  // AC-5：完全沒有檢查紀錄時，快照寫的是「(尚未檢查)」
+  assert.deepEqual(shown('(尚未檢查)'), { text: '(尚未檢查)', bad: false });
 });
 
 test('SCN-006：每小時、每天、每週與自訂都產生對應的 cron', () => {

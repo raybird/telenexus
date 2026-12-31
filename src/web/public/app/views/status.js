@@ -18,7 +18,7 @@ const YES_NO = { yes: '正常', no: '連不到' };
 /** 尚未檢查不是問題，不標成紅色。 */
 export function describeModelHealth(raw) {
   const text = !raw ? '尚未檢查' : raw.includes('✅') ? '正常' : raw;
-  return { text, bad: text !== '正常' && !text.startsWith('尚未檢查') };
+  return { text, bad: text !== '正常' && !text.includes('尚未檢查') };
 }
 
 export function mountStatusView(container, { services }) {
