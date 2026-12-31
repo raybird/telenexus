@@ -2,6 +2,13 @@
 
 2026-12-31，Ubuntu 26.04、系統的 Python 與 GTK 4。測試使用假的 `docker` 與暫時的目錄，資料與金鑰都是合成的，沒有連到正式部署。
 
+| 範圍 | 被測的提交 |
+|---|---|
+| AC-1～AC-4 | 在提交前的工作區執行，程式與測試的內容和 `96c5f28` 相同。獨立審查另外在 `786479c` 重跑，結果相同 |
+| AC-5 與審查建議的修正 | `b92a144` |
+
+下面到「很長的行」為止是 AC-1～AC-4 的紀錄，AC-5 在最後一節。
+
 ## 紅燈與綠燈
 
 外層與底層是同一個可觀察層級（遮蔽後的文字、顯示的說明、`provider-status.md` 的內容），所以合併成一次紅燈。沒有另外的重構；把清除控制字元的程式從 `logs.py` 移到 `shell.py` 之後，全部測試再跑過一次。
@@ -58,3 +65,17 @@ AC-1 另外在 `test_window.LookTest.test_model_that_does_not_respond` 檢查畫
 | 一般紀錄 | 27.9 | 32.8 | 71.4 |
 
 其餘九種重複內容也都在 100 毫秒以內。自動測試的上限是 0.5 秒（`test_long_lines_do_not_stall`）與 1.5 秒（`test_lines_full_of_separators_do_not_stall`，含執行假的 `docker`）。
+
+## AC-5 與審查建議的修正
+
+| 檢查 | 結果 |
+|---|---|
+| 修改前：`npx tsx --test tests/web/frontend-utils.test.ts` | 10 項中 1 項失敗：「(尚未檢查)」的 `bad` 是 true，應為 false |
+| 修改後：同上，加上 `tests/context-snapshots.test.ts` | 18 項全過。快照測試確認沒有狀態檔時寫的就是「(尚未檢查)」 |
+| 改壞：一律不標紅；改回只看開頭 | 兩種都讓測試失敗 |
+| `npm test`（單獨執行） | 1094 項全過，0 失敗，0 略過。AC-5 加在既有的測試裡，所以項數不變 |
+| `npm run build`、`npx tsc --noEmit`、`npm run lint`、`npm run test:installer` | 結束碼都是 0 |
+
+視窗測試沒有重跑：`786479c` 之後沒有修改 `desktop/` 與 `tests/desktop/`，這次改的狀態頁也不在桌面程式裡，所以審查在 `786479c` 重跑的 71 項結果仍然適用。
+
+安全說明新增的「認不出來」情況，每一種都用合成的金鑰實際執行 `Redactor.line()` 確認過；對照的 `金鑰sk-…` 與 `\n` 後面的 `sk-…` 則有遮蔽。

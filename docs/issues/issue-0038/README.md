@@ -30,7 +30,7 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 - `src/web/public/app/views/status.js` - 「尚未檢查這個模型」不標成有問題
 - `desktop/telenexus_desktop/shell.py`、`logs.py` - 遮蔽的樣式與分行
 - `tests/` - 對應測試
-- `docs/installation.md`、`docs/runtime-boundary-and-security.md` - 說明與遮蔽範圍
+- `docs/installation.md`、`docs/runtime-boundary-and-security.md`、`docs/README.md` - 說明、遮蔽範圍與索引
 
 ## 驗收條件
 
@@ -47,7 +47,7 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 
 - **核准日期**: 2026-12-31
 - **核准來源**: 2026-12-31 使用者看過逐項對應 AC-1～AC-4 的行為、兩段文字與不做的範圍後，對「你是否核准這四項行為，讓我開分支實作 #38 並送獨立審查？」回覆「核准」（AC-1～AC-4）。2026-12-31 使用者看過審查建議的處理方式後，對「你是否同意四項都照建議」回覆「同意」，其中第 1 項新增 AC-5（TBD-3）
-- **核准 commit**: `待提交`
+- **核准 commit**: 905ee71
 
 ## 風險與首要驗證
 
@@ -62,20 +62,20 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
 | TBD-1 | 核准 AC-1～AC-4，包含「服務需要更新」與「尚未檢查這個模型」兩段文字 | 已解決（2026-12-31）：使用者核准四項與兩段文字，並同意換模型後不立刻重新檢查、金鑰前面直接接一般英文字母或數字時仍認不出來 | 核准前不實作 |
-| TBD-2 | 實作時發現、這次沒有改的遮蔽缺口（v2.50.0 就有）：JWT、`Bearer`、`Basic` 前面緊接中文字時認不出來（`sk-…` 這類可以）；金鑰與前面的英數字之間只隔著顏色碼或響鈴之類不分行的控制字元時認不出來。建議另開 issue 補上，或不處理 | 待確認 | 不影響 AC-1～AC-4；只影響不在設定裡的金鑰 |
-| TBD-3 | 狀態頁在完全沒有檢查紀錄時顯示「(尚未檢查)」，而且標成紅色，看起來像有問題（v2.50.0 就有）。建議和「尚未檢查這個模型」一樣不標紅 | 待確認 | 不影響 AC-2；只在剛安裝或停用健康檢查時看得到 |
-| TBD-4 | 審查 SHOULD FIX 1：`docs/README.md` 的索引沒有這個 issue。建議修正，補一行 | 待確認 | 從索引找不到這個 issue；不影響 AC-1～AC-4 |
-| TBD-5 | 審查 SHOULD FIX 2：`docs/runtime-boundary-and-security.md` 列出認不出來的情況時，少了 TBD-2 的兩種。建議修正：TBD-2 不在這次補程式的話，把這兩種（與 TBD-6）寫進去 | 待確認 | 讀者會以為列出的就是全部；做法取決於 TBD-2 |
-| TBD-6 | 審查 NICE TO HAVE 1：JSON 裡換頁、退格與顏色碼的跳脫寫法，後面緊接的金鑰仍認不出來（v2.50.0 就有）。建議和 TBD-2 一起決定 | 待確認 | AC-3 只包含換行、歸位與定位三種跳脫字元；補上會是新的行為，需要新的驗收條件 |
-| TBD-7 | 審查 NICE TO HAVE 2：驗證紀錄沒有寫被測的提交。建議有其他修正時一起補 | 待確認 | 審查已在被審查的提交重跑，結果相同 |
-| TBD-8 | 審查 NICE TO HAVE 3：`docs/installation.md` 開頭的最後更新日期仍是 2026-12-02。建議有其他修正時一起改 | 待確認 | 只影響文件日期 |
+| TBD-2 | 實作時發現、這次沒有改的遮蔽缺口（v2.50.0 就有）：JWT、`Bearer`、`Basic` 前面緊接中文字時認不出來（`sk-…` 這類可以）；金鑰與前面的英數字之間只隔著顏色碼或響鈴之類不分行的控制字元時認不出來。建議另開 issue 補上，或不處理 | 不影響本次交付（2026-12-31）：使用者同意另開 issue。追蹤：[GitHub issue 39](https://github.com/raybird/telenexus/issues/39) | 不影響 AC-1～AC-4；只影響不在設定裡的金鑰 |
+| TBD-3 | 狀態頁在完全沒有檢查紀錄時顯示「(尚未檢查)」，而且標成紅色，看起來像有問題（v2.50.0 就有）。建議和「尚未檢查這個模型」一樣不標紅 | 已解決（2026-12-31）：使用者同意不標紅色、文字不變，成為 AC-5 | 不影響 AC-2；只在剛安裝或停用健康檢查時看得到 |
+| TBD-4 | 審查 SHOULD FIX 1：`docs/README.md` 的索引沒有這個 issue。建議修正，補一行 | 已解決（2026-12-31）：使用者同意修正，已補上索引 | 從索引找不到這個 issue；不影響 AC-1～AC-4 |
+| TBD-5 | 審查 SHOULD FIX 2：`docs/runtime-boundary-and-security.md` 列出認不出來的情況時，少了 TBD-2 的兩種。建議修正：TBD-2 不在這次補程式的話，把這兩種（與 TBD-6）寫進去 | 已解決（2026-12-31）：使用者同意修正，已寫入 TBD-2 與 TBD-6 的全部情況 | 讀者會以為列出的就是全部；做法取決於 TBD-2 |
+| TBD-6 | 審查 NICE TO HAVE 1：JSON 裡換頁、退格與顏色碼的跳脫寫法，後面緊接的金鑰仍認不出來（v2.50.0 就有）。建議和 TBD-2 一起決定 | 不影響本次交付（2026-12-31）：使用者同意和 TBD-2 一起另開 issue。追蹤：[GitHub issue 39](https://github.com/raybird/telenexus/issues/39) | AC-3 只包含換行、歸位與定位三種跳脫字元；補上會是新的行為，需要新的驗收條件 |
+| TBD-7 | 審查 NICE TO HAVE 2：驗證紀錄沒有寫被測的提交。建議有其他修正時一起補 | 已解決（2026-12-31）：使用者同意修正，已寫入驗證紀錄 | 審查已在被審查的提交重跑，結果相同 |
+| TBD-8 | 審查 NICE TO HAVE 3：`docs/installation.md` 開頭的最後更新日期仍是 2026-12-02。建議有其他修正時一起改 | 已解決（2026-12-31）：使用者同意修正，已更新 | 只影響文件日期 |
 
 ## 實作與驗證步驟
 
 1. ✅ **AC-3、AC-4：執行紀錄的遮蔽** — 驗證方式：遮蔽與執行紀錄的測試，加上改壞測試
 2. ✅ **AC-1：服務需要更新** — 驗證方式：`test_model_problem`
 3. ✅ **AC-2：狀態頁比對模型** — 驗證方式：`provider-status` 的測試
-4. ⏳ **AC-5：沒有檢查紀錄時不標紅色** — 驗證方式：狀態頁的測試
+4. ✅ **AC-5：沒有檢查紀錄時不標紅色** — 驗證方式：狀態頁的測試
 5. ✅ **文件與完整檢查** — 驗證方式：`npm test`、`npm run lint`、`npm run build`、視窗測試
 
 紅燈、綠燈、改壞測試與新舊版比較見[驗證紀錄](./evidence/verification.md)。獨立審查以審查報告為準。
@@ -99,4 +99,4 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 **建立日期**: 2026-12-31  
 **分級**: Small  
 **風險**: Medium  
-**狀態**: 實作中
+**狀態**: 審查中
