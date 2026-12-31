@@ -19,6 +19,8 @@ class LogView(Adw.Bin):
         self.window = window
         self.names: list[str | None] = [None]  # 和下拉選單的順序相同；None 是全部
         self.request = 0  # 只顯示最後一次要求的結果
+        self.loading = False
+        self.asked: str | None = None  # 最後一次要求的服務
         self.updating = False
 
         self.service = Gtk.DropDown.new_from_strings([ALL])
@@ -68,13 +70,18 @@ class LogView(Adw.Bin):
         self.load()
 
     def load(self) -> None:
+        service = self.selected
+        if self.loading and service == self.asked:
+            return  # 重複按時不要同時讀很多次
+        self.loading, self.asked = True, service
         self.request += 1
-        request, service = self.request, self.selected
-        self.reload.set_label("讀取中")  # 不停用：停用會讓鍵盤焦點消失，重複按也只採用最後一次
+        request = self.request
+        self.reload.set_label("讀取中")  # 不停用：停用會讓鍵盤焦點消失
 
         def done(logs: Logs | None, error: OperationError | None) -> None:
             if request != self.request:
                 return
+            self.loading = False
             self.reload.set_label("重新讀取")
             if error:
                 hint = (HINTS.get(error.kind) or error.hint) if isinstance(error, Problem) else ""

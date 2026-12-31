@@ -76,15 +76,17 @@ _SECRET_KEY = re.compile(r"TOKEN|SECRET|PASS|KEY|CREDENTIAL|AUTH", re.IGNORECASE
 _NOT_SECRET = {"true", "false", "none", "null"}  # 例如 AUTH_ENABLED=true；換掉會讓整份文字看不懂
 # 不在設定裡、但看得出來是密碼的內容，例如模型供應商的金鑰。取代時保留前面的說明，才知道遮掉的是什麼。
 # 每個樣式都只看同一行；開頭限制長度，避免很長的行要比對很久而讓視窗停住
-_NAME = r"(?:token|secret|passw(?:or)?d|(?<![a-z])pass|credentials?|(?:api|access|private)key|[_?&-]key)"
-_IS = r"""\\*["']?[ \t]*[=:][ \t]*"""
+_NAME = r"(?:token|secret|passw(?:or)?d|(?<![a-z])pass|credentials?|(?:api|access|private)key|[_?&-]key|(?-i:[a-z]Key))(?-i:_[A-Z0-9_]{1,20})?"
+_IS = r"""\\*["']?[ \t]*(?:=>|[=:])[ \t]*"""
 _PATTERNS = (
     re.compile(r"()(?<!\d)\d{6,}:[A-Za-z0-9_-]{30,}"),  # Telegram token；網址裡前面會接著 bot
-    re.compile(r"()(?<![A-Za-z0-9])(?:sk|pk|rk|gsk|xai|nvapi|hf|gh[oprsu]|github_pat|glpat|xox[a-z])[-_][A-Za-z0-9_-]{16,}"),
-    re.compile(r"()(?<![A-Za-z0-9])(?:AIza[A-Za-z0-9_-]{16,}|A[KS]IA[A-Z0-9]{16})"),
-    re.compile(r"()\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"),  # JWT
+    re.compile(r"()(?<![A-Za-z0-9])(?:sk|pk|rk|gsk|nvapi|hf|gh[oprsu]|github_pat|glpat|xox[a-z])[-_][A-Za-z0-9_-]{16,}"),
+    re.compile(r"()(?<![A-Za-z0-9])(?:AIza[A-Za-z0-9_-]{16,}|A[KS]IA[A-Z0-9]{16}|xai-[A-Za-z0-9]{20,})"),  # xai- 之後不含連字號，否則是模型名稱
+    re.compile(r"()\beyJ[A-Za-z0-9_-]{8,1000}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"),  # JWT
     re.compile(rf"""(authorization{_IS}\\*["']?(?:[a-z]+[ \t]+)?)[^\s"'\\,]{{6,}}""", re.IGNORECASE),
-    re.compile(r"(\b(?:bearer|basic)[ \t]+)(?=[a-z._~+/-]*[\d=])[a-z0-9._~+/=-]{8,}", re.IGNORECASE),
+    re.compile(r"(\bbearer[ \t]+)[a-z0-9._~+/=-]{8,}", re.IGNORECASE),
+    re.compile(r"(--[a-z-]{0,40}(?:token|secret|password|key)[ \t]+)[^\s-]\S{3,}", re.IGNORECASE),  # 命令列參數
+    re.compile(r"(\bbasic[ \t]+)(?=[a-z._~+/-]*[\d=])[a-z0-9._~+/=-]{8,}", re.IGNORECASE),
     re.compile(r"(\b[a-z][a-z0-9+.-]{0,20}://[^\s/:@]*:)[^\s/@]+(?=@)", re.IGNORECASE),  # 網址裡的帳號密碼
     re.compile(rf"""({_NAME}{_IS}\\*(["']))(?:(?!\2)[^\n\\]|\\(?!["'])){{4,}}""", re.IGNORECASE),  # 有引號：到引號為止
     re.compile(rf"""({_NAME}{_IS})(?!(?:undefined|null|true|false|none)(?![\w-]))[^\s"'&\\]{{5,}}[^\s"'&\\,;]""", re.IGNORECASE),

@@ -6,9 +6,9 @@
 
 | 檢查 | 結果 |
 |---|---|
-| `npm test` | 1084 項全過（桌面程式的 Python 測試組合併計算，其中 `test_control` 47 項） |
+| `npm test` | 1084 項全過；和其他檢查同時執行、電腦負載很高時，`parseMemoryIntent` 的計時測試（和這次的變更無關）失敗過一次，單獨重跑通過（桌面程式的 Python 測試組合併計算，其中 `test_control` 48 項） |
 | `npx tsc --noEmit`、`npm run lint`、`npm run test:installer` | 通過 |
-| `test_window.py` | 67 項全過（第一階段 51、新增 16），分組同時執行 |
+| `test_window.py` | 68 項全過（第一階段 51、新增 17），分組同時執行 |
 | 由 v2.48.0 的 `installer.py` 更新到新版（暫時的家目錄） | 裝上的檔案與來源完全相同；管理的部署保留。之後選深色，再以一行指令的流程重新安裝，部署與外觀都保留 |
 | 以 `read_logs()` 讀一個執行中的真實部署（唯讀，只統計不輸出內容） | 0.23 秒，四個服務共 60 行；設定裡的密碼沒有出現在結果，也沒有誤遮一般文字 |
 
@@ -16,7 +16,7 @@
 
 | Scenario | 測試 |
 |---|---|
-| SCN-007 | `test_window.py`：`test_logs_by_service_reload_and_copy`、`test_logs_of_stopped_missing_and_unreadable_services`、`test_late_logs_do_not_replace_the_chosen_service`、`test_chosen_service_stays_while_it_exists`、`test_newest_logs_are_in_view`、`test_changing_service_hides_the_previous_logs`；`test_control.py`：`LogsTest` 9 項（含停止中、超過 500 行、過長的行、讀到一半失敗）、`RedactorTest` |
+| SCN-007 | `test_window.py`：`test_logs_by_service_reload_and_copy`、`test_logs_of_stopped_missing_and_unreadable_services`、`test_late_logs_do_not_replace_the_chosen_service`、`test_chosen_service_stays_while_it_exists`、`test_newest_logs_are_in_view`、`test_repeated_reloads_read_once`、`test_changing_service_hides_the_previous_logs`；`test_control.py`：`LogsTest` 10 項（含停止中、超過 500 行、過長的行、讀到一半失敗、歸位字元）、`RedactorTest` |
 | SCN-008 | `test_window.py`：`test_appearance_applies_now_and_next_time`、`test_manage_another_deployment`、`test_wrong_folder_keeps_the_current_deployment`、`test_deployment_cannot_change_during_an_operation`、`test_missing_deployment_can_be_chosen_from_the_window`、`test_version_and_project_address`、`test_closed_window_ignores_late_answers`；`test_control.py`：`ConfigTest` |
 | SCN-001、006 | 最小寬度、放大文字與鍵盤的測試加入兩個新頁面；`test_reload_keeps_the_keyboard_focus` |
 
@@ -36,9 +36,12 @@
 
 第一輪審查（[review-d8e8b57.md](../review-d8e8b57.md)）的 2 項 MUST FIX、4 項 SHOULD FIX 與 5 項 NICE TO HAVE 都已處理。針對這些修正再改壞 17 處，全部有測試失敗，沒改壞的對照組通過：不還原 `$$`、網址裡的 Telegram token、錯誤內容不遮蔽、不延後捲動、不捲動、遮蔽跨行、讀取時停用按鈕、換服務留著舊紀錄、網址開頭不限長度、分隔符號可有可無、讀不到設定檔仍寫入外觀、多行密碼不拆開、關閉後仍處理結果、總覽與紀錄頁用舊的說明、沒有結尾的控制碼吃掉整行、測試碰到執行者的設定。
 
+第二輪審查（[review-5f5f1ed.md](../review-5f5f1ed.md)）的 2 項 MUST FIX、1 項 SHOULD FIX，以及 NICE TO HAVE 的 N2、N3 都已處理；N1 只修正模型名稱，其他少數一般文字仍寧可多遮。再改壞 6 處，全部有測試失敗，對照組通過：沒有時間的行不遮蔽、不沿用前面的時間、重複按時重複讀取、讀完不解除、JWT 樣式不限長度、不認命令列參數。
+
 ## 測試過程發現並修正的問題
 
 - 紀錄沒有使用等寬字型：建立元件時指定的樣式蓋掉了它。
+- 紀錄含歸位字元時，後面那一段沒有時間，第一輪修正後它的第一段文字沒有遮蔽。改成先確認時間格式，不符合就整行遮蔽，並沿用前面的時間。
 - 鍵盤焦點移到側欄時會重複選取同一頁，因此多讀一次紀錄。
 - 一般關閉視窗後，晚回來的查詢結果仍會讓舊視窗再查一次，測試因此偶爾在收尾時出錯。改成關閉後就不處理；相關的 4 項測試以 6 份同時、各 3 次重複，都通過。
 - 「專案網址」的圖示不在標準圖示集，改用標準圖示。

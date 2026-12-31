@@ -331,6 +331,18 @@ class LogsTest(DesktopCase):
         self.assertEqual([line.stamp[17:19] for line in logs], ["00", "01", "02", "03", "04", "05"])
         self.assertEqual([line.text for line in logs], [*lines[:4], "0;沒有結尾的標題", "第六"])
 
+    def test_carriage_returns_do_not_hide_secrets(self):
+        self.set_state(environment={"EXTRA_SECRET": "only-in-compose"}, logs={
+            "telenexus": [
+                ["stdout", f"2026-01-01T00:00:01.000000000Z 進度 10%\r{TOKEN} 結尾"],
+                ["stdout", "2026-01-01T00:00:02.000000000Z 連線\ronly-in-compose ok\r"],
+            ],
+            "memoria": [["stdout", "2026-01-01T00:00:03.000000000Z 最後"]], "agent-runner": [], "tunnel-manager": [],
+        })  # fmt: skip
+        lines = read_logs(self.deployment).lines
+        self.assertEqual([line.text for line in lines], ["進度 10%", "*** 結尾", "連線", "*** ok", "最後"])
+        self.assertEqual([line.stamp[17:19] for line in lines], ["01", "01", "02", "02", "03"])
+
     def test_control_characters_long_lines_and_blank_lines(self):
         stamp = "2026-01-01T00:00:00.000000000Z"
         self.set_state(logs={"telenexus": [["stdout", f"{stamp} {text}"] for text in ("a\x07b\tc", "", "長" * 5000)]})
@@ -498,21 +510,27 @@ class RedactorTest(DesktopCase):
             f"authorization: {key}": "authorization: ***",
             f"GET /models?key={key}&page=2": "GET /models?key=***&page=2",
             "password=ab,cdefghijk": "password=***",
+            "secretKey=correct-horse": "secretKey=***",
+            '"encryptionKey":"correct-horse","a":1': '"encryptionKey":"***","a":1',
+            "TELEGRAM_TOKEN_OLD=correct-horse": "TELEGRAM_TOKEN_OLD=***",
+            "run --token correct-horse --api-key abcd1 --verbose": "run --token *** --api-key *** --verbose",
+            "'token' => 'correct-horse'": "'token' => '***'",
+            "authorization: [ 'Bearer correct-horse-battery' ]": "authorization: [ 'Bearer ***' ]",
             'password: "it is, a secret" 之後': 'password: "***" 之後',
-            f"gsk_{key} xai-{key} hf_{key} AKIAABCDEFGHIJKLMNOP": "*** *** *** ***",
+            f"gsk_{key} xai-{'Ab1' * 8} hf_{key} AKIAABCDEFGHIJKLMNOP": "*** *** *** ***",
         }.items():
             self.assertEqual(redact(text), expected)
         for text in (
             "tokens: 128000 input", "maxTokens=4096", "token: 12", "[Telegram] editMessage chat=1 succeeded (430ms)",
             "http://127.0.0.1:3030/path", "nvidia/z-ai/glm-5.3-flash", "basic usage", "2026-01-01T00:00:00Z task-runner-service started",
             "skill-builtin-links-check", "ghost-writer-service-started", "basic authentication", "token=undefined", "api_key: null, next",
-            "compass: north-east", "Missing api_key:\n2026-01-01T00:00:00Z",
+            "compass: north-east", "monkey: banana-split", "xai-grok-4-fast-reasoning-latest", "run --token --verbose", "Missing api_key:\n2026-01-01T00:00:00Z",
         ):  # fmt: skip
             self.assertEqual(redact(text), text)
 
     def test_long_lines_do_not_stall(self):
         redact = Redactor(self.path / ".env")
-        for text in ("a." * 40000, "a-b." * 20000, "eyJ" * 20000, "token=" * 12000, "://" * 20000, "sk-" * 20000, "x" * 80000, "token:" + "," * 60000):
+        for text in ("a." * 40000, "a-b." * 20000, "eyJ" * 20000, "eyJa-" * 12000, "--key" * 12000, "token=" * 12000, "://" * 20000, "sk-" * 20000, "x" * 80000, "token:" + "," * 60000):
             before = time.perf_counter()
             redact(text)
             self.assertLess(time.perf_counter() - before, 0.5, text[:10])

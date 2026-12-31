@@ -957,6 +957,19 @@ class LookTest(WindowTest):
         self.reload()
         self.until(at_the_end)
 
+    def test_repeated_reloads_read_once(self):
+        self.open()
+        self.go("執行紀錄")
+        self.until(self.loaded)
+        answers = []
+        with mock.patch.object(self.window, "in_background", lambda work, done: answers.append((work, done))):
+            for _ in range(5):
+                self.window.logs.reload.emit("clicked")
+            self.assertEqual(len(answers), 1)
+            answers[0][1](answers[0][0](), None)
+            self.window.logs.reload.emit("clicked")
+            self.assertEqual(len(answers), 2)
+
     def test_reload_keeps_the_keyboard_focus(self):
         self.open()
         self.go("執行紀錄")

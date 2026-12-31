@@ -12,6 +12,7 @@ from .shell import OperationError, Redactor, run
 TAIL = 500  # 每個服務
 LINE_LIMIT = 2000  # 一行可能是整份回應；太長時畫面會卡住
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.")
+_STAMP = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
@@ -56,10 +57,13 @@ def read_logs(deployment: Deployment, service: str | None = None) -> Logs:
             unreadable.append(title)
             reason = error
             continue
-        for line in output.split("\n"):
-            stamp, _, text = line.partition(" ")
-            if stamp:
-                text = clean(text)  # 遮蔽之後才截斷，避免留下半截密碼
+        stamp = ""
+        for line in output.splitlines():
+            if found := _STAMP.match(line):
+                stamp, line = found[0].rstrip(), line[found.end():]
+            # 沒有時間的是同一筆的後半，例如用歸位字元重寫的進度；沿用前面的時間，整行都要遮蔽
+            if found or line:
+                text = clean(line)  # 遮蔽之後才截斷，避免留下半截密碼
                 lines.append(Line(stamp, title, text if len(text) <= LINE_LIMIT else f"{text[:LINE_LIMIT]}…（以下省略）"))
     if reason and not lines:
         # 讀到一半才失敗時，錯誤內容包含已經讀到的紀錄，一樣要遮蔽
