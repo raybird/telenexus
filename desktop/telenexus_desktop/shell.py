@@ -6,6 +6,7 @@ import os
 import re
 import signal
 import subprocess
+from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
 
@@ -51,12 +52,12 @@ def clean_env() -> dict[str, str]:
     return env
 
 
-def run(args: list[str], *, cwd: Path | None = None, timeout: float = 60) -> str:
-    """執行命令並回傳 stdout；失敗時拋出 OperationError，detail 是完整的輸出。"""
+def run(args: list[str], *, cwd: Path | None = None, timeout: float = 60, merge_stderr: bool = False) -> str:
+    """執行命令並回傳 stdout（merge_stderr 時依序包含 stderr）；失敗時拋出 OperationError，detail 是完整的輸出。"""
     try:
         done = subprocess.run(
-            args, cwd=cwd, env=clean_env(), stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
-            text=True, errors="replace", check=False,
+            args, cwd=cwd, env=clean_env(), stdin=subprocess.DEVNULL, timeout=timeout,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT if merge_stderr else subprocess.PIPE, text=True, errors="replace", check=False,
         )  # fmt: skip
     except FileNotFoundError as error:
         raise OperationError(f"找不到命令 {args[0]}。") from error
@@ -65,14 +66,26 @@ def run(args: list[str], *, cwd: Path | None = None, timeout: float = 60) -> str
     except subprocess.TimeoutExpired as error:
         raise OperationError(f"命令超過 {timeout:.0f} 秒沒有完成：{' '.join(args[:3])}") from error
     if done.returncode != 0:
-        output = done.stderr.strip() or done.stdout.strip()
+        output = (done.stderr or "").strip() or done.stdout.strip()
         raise OperationError(f"命令失敗（結束碼 {done.returncode}）：{' '.join(args[:3])}", output)
     return done.stdout
 
 
 DETAIL_LIMIT = 4000
 _SECRET_KEY = re.compile(r"TOKEN|SECRET|PASS|KEY|CREDENTIAL|AUTH", re.IGNORECASE)
-_TELEGRAM_TOKEN = re.compile(r"\b\d{6,}:[A-Za-z0-9_-]{30,}")
+_NOT_SECRET = {"true", "false", "none", "null"}  # 例如 AUTH_ENABLED=true；換掉會讓整份文字看不懂
+# 不在設定裡、但看得出來是密碼的內容，例如模型供應商的金鑰。取代時保留前面的說明，才知道遮掉的是什麼
+_PATTERNS = (
+    re.compile(r"()\b\d{6,}:[A-Za-z0-9_-]{30,}"),  # Telegram token
+    re.compile(r"()\b(?:sk|pk|nvapi|gh[a-z]|github_pat|glpat|xox[a-z]|AIza)[-_]?[A-Za-z0-9_-]{16,}"),
+    re.compile(r"()\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"),  # JWT
+    re.compile(r"(\b(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE),
+    re.compile(r"(\b[a-z][a-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+(?=@)", re.IGNORECASE),  # 網址裡的帳號密碼
+    re.compile(
+        r"""((?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|authorization)["']?\s*[=:]\s*["']?)"""
+        r"""(?!(?:bearer|basic)\b)[^\s"',;&]{6,}""", re.IGNORECASE,
+    ),
+)  # fmt: skip
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -91,18 +104,26 @@ def parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
-class Redactor:
-    """把 .env 裡的密碼、token 與任何像 Telegram token 的字串換成 ***。"""
+def secret_values(environment: dict) -> set[str]:
+    """名稱看起來是密碼的那些值。太短的不算，否則一般文字也會被換掉。"""
+    found = {str(value) for key, value in environment.items() if value is not None and _SECRET_KEY.search(key)}
+    return {value for value in found if len(value) >= 4 and value.lower() not in _NOT_SECRET}
 
-    def __init__(self, env_file: Path) -> None:
-        secrets = {v for k, v in parse_env_file(env_file).items() if _SECRET_KEY.search(k) and len(v) >= 4}
+
+class Redactor:
+    """把 .env 裡的密碼、`more` 指定的值，以及任何看起來像金鑰的字串換成 ***。"""
+
+    def __init__(self, env_file: Path, more: Iterable[str] = ()) -> None:
+        secrets = {*secret_values(parse_env_file(env_file)), *more}
         # 先換長的，避免一個值是另一個的開頭時留下後半段
         self._secrets = sorted(secrets, key=len, reverse=True)
 
     def __call__(self, text: str) -> str:
         for secret in self._secrets:
             text = text.replace(secret, "***")
-        return _TELEGRAM_TOKEN.sub("***", text)
+        for pattern in _PATTERNS:
+            text = pattern.sub(r"\1***", text)
+        return text
 
     def tail(self, text: str) -> str:
         """給使用者看的最後一段。只在這裡截斷：先截斷再遮蔽，會留下切成兩半而認不出來的密碼。"""

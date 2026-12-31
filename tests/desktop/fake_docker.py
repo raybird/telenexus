@@ -61,7 +61,7 @@ def config(directory, files):
         del services[name]
     services["memoria-ui"]["profiles"] = ["memory-ui"]
     services["telenexus"].update(
-        environment={"TELEGRAM_TOKEN": "123456789:" + "A" * 35, "WEB_ENABLED": state.get("web_enabled", "true")},
+        environment={"TELEGRAM_TOKEN": "123456789:" + "A" * 35, "WEB_ENABLED": state.get("web_enabled", "true"), **state.get("environment", {})},
         ports=[{"host_ip": state.get("host_ip", "127.0.0.1"), "target": 3030, "published": "3030"}],
         volumes=[{"type": "bind", "target": "/app/data", "source": str(Path(directory) / "data")}],
     )
@@ -185,6 +185,13 @@ if command == "inspect":
         }
         for name, box in state["boxes"].items() if name in args[1:]
     ]))
+if command == "logs":  # logs --timestamps --tail N 容器；每筆是 [輸出, 內容]
+    name = args[-1]
+    fail_if(f"logs {name}")
+    lines = state.get("logs", {}).get(name, [["stdout", f"2026-01-01T00:00:00.000000000Z {name} started"]])
+    for stream, line in lines[-int(args[args.index("--tail") + 1]):]:
+        print(line, file=getattr(sys, stream), flush=True)
+    done()
 if command == "volume":
     done("[]") if (HERE / "volumes" / args[-1]).is_dir() else done(code=1, error="no such volume")
 if command == "image":

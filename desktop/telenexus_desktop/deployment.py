@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from .shell import OperationError, run
+from .shell import OperationError, run, secret_values
 
 IMAGE = "ghcr.io/raybird/telenexus"
 INSTALL_COMMAND = (
@@ -266,6 +266,13 @@ class Deployment:
             if model and not (found[3] and model.lower() in ("null", "~")):
                 return model
         return ""
+
+    def secrets(self) -> set[str]:
+        """服務實際拿到的密碼，包含寫在 Compose 檔而不在 .env 的。"""
+        found = set()
+        for service in self.config()["services"].values():
+            found |= secret_values(service.get("environment") or {})
+        return found
 
     def console_url(self) -> str:
         service = self.config()["services"]["telenexus"]

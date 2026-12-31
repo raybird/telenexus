@@ -16,8 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from support import NEW, OLD, ROOT, SERVICES, DesktopCase
-from telenexus_desktop import installer, launch, progress, releases, worker
+from support import NEW, OLD, ROOT, SERVICES, TOKEN, DesktopCase, compose_text
+from telenexus_desktop import config, installer, launch, progress, releases, worker
 from telenexus_desktop.deployment import Deployment
 from telenexus_desktop.shell import OperationError
 from telenexus_desktop.upgrade import STEPS
@@ -35,7 +35,7 @@ except (ImportError, ValueError) as error:
     raise unittest.SkipTest(f"無法開視窗：{error}") from error
 
 from telenexus_desktop import app as desktop  # noqa: E402
-from telenexus_desktop import theme  # noqa: E402
+from telenexus_desktop import settings, theme  # noqa: E402
 
 from test_self_update import NEWER, CoreCase, ReleaseServer, make_source, tree  # noqa: E402
 
@@ -60,6 +60,9 @@ class WindowTest(DesktopCase):
         for window in self.app.get_windows():
             window._stop_timers()
             window.destroy()
+        for thread in threading.enumerate():
+            if thread.daemon:  # 還在執行假 docker 的查詢；等它結束才能刪掉暫存目錄
+                thread.join(10)
         self.settle(0.1)
 
     def fake_worker(self, path, operation, target=None, interrupt=False):
@@ -138,9 +141,16 @@ class WindowTest(DesktopCase):
             return
         self.settle(0.5)
         width, height = self.window.get_width(), self.window.get_height()
-        snapshot = Gtk.Snapshot()
-        Gtk.WidgetPaintable(widget=self.window).snapshot(snapshot, width, height)
-        texture = self.window.get_renderer().render_texture(snapshot.to_node(), None)
+        nodes = []
+
+        def drawn() -> bool:  # 視窗正要重新排版時取不到畫面
+            snapshot = Gtk.Snapshot()
+            Gtk.WidgetPaintable(widget=self.window).snapshot(snapshot, width, height)
+            nodes.append(snapshot.to_node())
+            return nodes[-1] is not None
+
+        self.until(drawn)
+        texture = self.window.get_renderer().render_texture(nodes[-1], None)
         texture.save_to_png(str(Path(os.environ["SHOTS"]) / f"{name}.png"))
 
     # --- 情境 ---------------------------------------------------------------
@@ -537,6 +547,10 @@ class LookTest(WindowTest):
             self.shot(f"20-總覽{'深色' if dark else '淺色'}")
             self.go("更新與備份")
             self.shot(f"21-更新與備份{'深色' if dark else '淺色'}")
+            for name in ("執行紀錄", "設定"):
+                self.go(name)
+                self.settle(0.5)
+                self.shot(f"26-{name}{'深色' if dark else '淺色'}")
             self.go("總覽")
 
     def test_punctuation_uses_the_same_font_as_the_text(self):
@@ -557,6 +571,10 @@ class LookTest(WindowTest):
                 break
         self.assertEqual(len(families), 1, families)
         self.assertRegex(families.pop(), "TC|HK")
+
+    def test_glyphs_are_not_clipped(self):
+        """GTK 的自動文字微調會切掉「工」的上緣，文字改變時也留下殘影。"""
+        self.assertEqual(Gtk.Settings.get_default().get_property("gtk-font-rendering"), Gtk.FontRendering.MANUAL)
 
     # --- SCN-002、003 ------------------------------------------------------
 
@@ -852,6 +870,230 @@ class LookTest(WindowTest):
             self.assertEqual(self.stat("work")[0], "0")
         self.until(lambda: self.stat("work")[0] == "3")  # 看得到之後馬上查
 
+    def test_services_are_read_again_when_the_step_changes(self):
+        self.open()
+        self.window._stop_timers()  # 只剩換步驟時的查詢
+        self.until(lambda: not self.window.refreshing)
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "upgrade", STEPS, from_version=OLD, to_version=NEW)
+            running.step("stop")
+            self.window.poll_progress()
+            self.until(lambda: not self.window.refreshing)
+            for name in SERVICES:
+                self.set_box(name, state="exited")
+            self.go("總覽")
+            self.assertEqual(self.texts().count("正常"), len(SERVICES))
+            running.step("backup")
+            self.window.poll_progress()
+            self.until(lambda: self.texts().count("已停止") == len(SERVICES))
+            answers = []  # 上一次查詢還沒回來就換了步驟：回來的是舊狀態，要再查一次
+            with mock.patch.object(self.window, "in_background", lambda work, done: answers.append(done)):
+                self.window.refresh()
+                self.window.refresh()  # 定時的查詢不必排隊
+                self.assertEqual(len(answers), 1)
+                running.step("verify")
+                self.window.poll_progress()
+                self.assertEqual(len(answers), 1)
+                answers[0](None, OperationError("舊的"))
+                self.assertEqual(len(answers), 2)
+                answers[1](None, OperationError("新的"))
+                self.assertEqual(len(answers), 2)
+
+    # --- SCN-007 ----------------------------------------------------------
+
+    def log(self) -> str:
+        buffer = self.window.logs.text.get_buffer()
+        return buffer.get_text(*buffer.get_bounds(), False)
+
+    def reload(self) -> None:
+        self.until(self.window.logs.reload.is_sensitive)
+        self.press("重新讀取")
+
+    def pick(self, title: str) -> None:
+        titles = [item.get_string() for item in self.window.logs.service.get_model()]
+        self.window.logs.service.set_selected(titles.index(title))
+
+    def test_logs_by_service_reload_and_copy(self):
+        line = lambda second, text: ["stdout", f"2026-01-01T00:00:{second:02}.000000000Z {text}"]  # noqa: E731
+        self.set_state(logs={"telenexus": [line(1, f"收到 {TOKEN}")], "memoria": [line(2, "記住了")]})
+        self.open()
+        self.go("執行紀錄")
+        self.until(lambda: "[長期記憶] 記住了" in self.log())
+        self.assertIn("[主服務] 收到 ***", self.log())
+        widths = {self.window.logs.text.create_pango_layout(text).get_pixel_size()[0] for text in ("iiii", "MMMM")}
+        self.assertEqual(len(widths), 1, "紀錄要用等寬字型")
+        self.assertNotIn(TOKEN, self.log())
+        self.pick("長期記憶")
+        self.until(lambda: self.log().endswith("記住了") and "收到" not in self.log())
+        self.assertNotIn("[長期記憶]", self.log())
+        self.set_state(logs={"memoria": [line(2, "記住了"), line(3, "又一筆")]})
+        self.reload()
+        self.until(lambda: "又一筆" in self.log())
+        self.press("複製")
+        copied = []
+        self.window.get_clipboard().read_text_async(None, lambda board, result: copied.append(board.read_text_finish(result)))
+        self.until(lambda: copied)
+        self.assertEqual(copied[0], self.log())
+
+    def test_logs_of_stopped_missing_and_unreadable_services(self):
+        for name in SERVICES:
+            self.set_box(name, state="exited")
+        self.open()
+        self.go("執行紀錄")
+        self.until(lambda: "agent-runner started" in self.log())
+        self.pick("長期記憶")
+        self.until(lambda: "memoria started" in self.log())
+        self.set_state(logs={"memoria": []})
+        self.reload()
+        self.until(lambda: self.sees("還沒有紀錄"))
+        self.assertFalse(self.window.logs.copy.is_sensitive())
+        self.set_state(fail={"logs memoria": "driver does not support reading"})
+        self.reload()
+        self.until(lambda: self.sees("driver does not support reading"))
+        self.pick("全部服務")
+        self.until(lambda: self.sees("讀不到這些服務的紀錄：長期記憶"))
+        self.assertIn("telenexus started", self.log())
+        self.set_state(fail={"version": "Cannot connect to the Docker daemon"})
+        self.reload()
+        self.until(lambda: self.sees("連不到 Docker"))
+        self.assertEqual(self.log(), "", "不能留著舊的紀錄，讓人以為是現在的")
+
+    def test_late_logs_do_not_replace_the_chosen_service(self):
+        self.open()
+        self.go("執行紀錄")
+        self.until(lambda: "telenexus started" in self.log())
+        answers = []
+        with mock.patch.object(self.window, "in_background", lambda work, done: answers.append((work, done))):
+            self.pick("長期記憶")
+            self.pick("主服務")
+            self.window._select("logs")  # 焦點移到側欄時同一頁會再選一次，不必重讀
+        self.assertEqual(len(answers), 2)
+        for work, done in reversed(answers):
+            done(work(), None)
+        self.assertIn("telenexus started", self.log())
+        self.assertNotIn("memoria", self.log())
+
+    def test_chosen_service_stays_while_it_exists(self):
+        self.open()
+        self.go("執行紀錄")
+        self.pick("長期記憶")
+        self.set_box("memoria-ui")
+        self.until(lambda: self.window.logs.service.get_model().get_n_items() == len(SERVICES) + 2)
+        self.assertEqual(self.window.logs.selected, "memoria")
+        boxes = self.state["boxes"]
+        del boxes["memoria"]
+        self.set_state(boxes=boxes)
+        self.until(lambda: self.window.logs.selected is None)
+        self.until(lambda: "telenexus started" in self.log())
+
+    # --- SCN-008 ----------------------------------------------------------
+
+    def test_appearance_applies_now_and_next_time(self):
+        self.open()
+        self.go("設定")
+        self.window.settings.appearance.set_selected(2)
+        self.assertTrue(self.manager.get_dark())
+        self.assertEqual(config.load_appearance(), "dark")
+        self.window.settings.appearance.set_selected(1)
+        self.assertFalse(self.manager.get_dark())
+        self.close()
+        self.manager.set_color_scheme(Adw.ColorScheme.DEFAULT)
+        config.save(appearance="dark")
+        with mock.patch.object(Adw.Application, "do_startup"), mock.patch.object(theme, "apply"):
+            self.app.do_startup()  # 下次開啟
+        self.open()
+        self.assertTrue(self.manager.get_dark())
+        self.assertEqual(self.window.settings.appearance.get_selected(), 2)
+        with mock.patch.object(config, "save", side_effect=OSError(28, "空間不足")):
+            self.window.settings.appearance.set_selected(0)
+        self.assertEqual(self.manager.get_color_scheme(), Adw.ColorScheme.DEFAULT)
+        self.until(lambda: self.sees("無法保留到下次開啟：空間不足"))
+
+    def other_deployment(self) -> Path:
+        other = self.root / "另一個"
+        (other / "backups").mkdir(parents=True)
+        (other / "docker-compose.yml").write_text(compose_text(NEW))
+        return other
+
+    def test_manage_another_deployment(self):
+        config.save(appearance="light", deployment=str(self.path))
+        other = self.other_deployment()
+        self.open()
+        self.go("設定")
+        old = self.window
+        with mock.patch.object(settings.Gtk, "FileDialog") as chooser:
+            chooser.return_value.select_folder_finish.return_value.get_path.return_value = str(other)
+            self.press("更改")
+            chooser.return_value.select_folder.call_args.args[2](None, None)
+        self.set_state(working_dir=str(other))
+        self.window = self.app.get_active_window()
+        self.assertIsNot(self.window, old)
+        self.assertEqual((self.window.path, self.app.path, config.load_deployment()), (other, other, other))
+        self.assertEqual(config.load_appearance(), "light", "其他設定要保留")
+        self.assertEqual((old.timers, len(self.app.get_windows())), ([], 1))
+        self.until(lambda: self.sees(f"TeleNexus {NEW}"))
+        self.assertTrue(self.sees("已改成管理這個部署"))
+        self.go("設定")
+        self.assertTrue(self.sees(str(other)))
+        self.window.settings.manage(other)
+        self.until(lambda: self.sees("已經在管理這個部署"))
+
+    def test_wrong_folder_keeps_the_current_deployment(self):
+        config.save_deployment(self.path)
+        source = self.root / "原始碼"
+        source.mkdir()
+        self.open()
+        self.go("設定")
+        window = self.window
+        for path, reason in ((source, "找不到部署目錄"), (source, "不是用安裝程式建立"), (None, "不在這台電腦上")):
+            if reason.startswith("不是"):
+                (source / "docker-compose.yml").write_text("services: {a: {build: .}}")
+            window.settings.manage(path)
+            dialog = self.dialog()
+            self.assertEqual(dialog.get_heading(), "沒有更改管理的部署")
+            self.assertIn(reason, dialog.get_body())
+            self.assertNotIn("curl", dialog.get_body())
+            dialog.force_close()
+            self.until(lambda: window.get_visible_dialog() is None)
+        with mock.patch.object(config, "save_deployment", side_effect=OSError(28, "空間不足")):
+            window.settings.manage(self.other_deployment())
+        self.assertIn("空間不足", self.dialog().get_body())
+        self.assertIs(self.app.get_active_window(), window)
+        self.assertEqual((window.path, config.load_deployment()), (self.path, self.path))
+
+    def test_deployment_cannot_change_during_an_operation(self):
+        other = self.other_deployment()
+        self.open()
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "stop", [("stop", "停止服務")])
+            running.step("stop")
+            self.until(lambda: self.operating("overview"))
+            self.go("設定")
+            self.assertFalse(self.window.settings.change.is_sensitive())
+            self.window.settings.manage(other)  # 選資料夾的視窗開著時，操作才開始
+            self.assertEqual(self.window.path, self.path)
+            running.finish(True, "好了")
+        self.until(lambda: self.window.settings.change.is_sensitive())
+
+    def test_missing_deployment_can_be_chosen_from_the_window(self):
+        self.app.path = self.root / "搬走了"
+        self.open()
+        self.assertTrue(self.sees("無法管理 TeleNexus") and self.sees("找不到部署目錄"))
+        self.press("選擇部署資料夾")
+        self.until(lambda: self.sees("管理的部署"))
+        self.assertTrue(self.window.settings.change.is_sensitive())
+        self.window.settings.manage(self.path)
+        self.window = self.app.get_active_window()
+        self.until(lambda: self.sees("服務正常執行中"))
+
+    def test_version_and_project_address(self):
+        self.open()
+        self.go("設定")
+        self.assertTrue(self.sees("桌面程式版本") and self.sees("https://github.com/raybird/telenexus"))
+        with mock.patch.object(desktop.Gtk, "UriLauncher") as launcher:
+            self.window.settings.project.emit("activated")
+        self.assertEqual(launcher.call_args.kwargs["uri"], "https://github.com/raybird/telenexus")
+
     # --- SCN-006 ----------------------------------------------------------
 
     def assert_keyboard_works(self):
@@ -929,7 +1171,7 @@ class LookTest(WindowTest):
             self.window.set_default_size(width, 600)
             self.settle(0.6)
             self.assertLessEqual(self.window.get_width(), width)
-            for title in ("總覽", "更新與備份"):
+            for title in ("總覽", "更新與備份", "執行紀錄", "設定"):
                 self.go(title)
                 self.window.split.set_show_content(True)
                 self.settle(0.3)
@@ -960,8 +1202,9 @@ class LookTest(WindowTest):
     def test_keyboard_reaches_everything_and_buttons_have_names(self):
         self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
         self.open()
-        for title, expected in (("總覽", {"重新啟動", "停止", "開啟主控台"}), ("更新與備份", {"檢查更新"})):
+        for title, expected in (("總覽", {"重新啟動", "停止", "開啟主控台"}), ("更新與備份", {"檢查更新"}), ("執行紀錄", {"重新讀取", "複製"}), ("設定", {"更改"})):
             self.go(title)
+            self.until(self.window.logs.reload.is_sensitive)
             self.window.set_focus(None)
             reached = []
             while self.window.child_focus(Gtk.DirectionType.TAB_FORWARD) and self.window.get_focus() not in reached:

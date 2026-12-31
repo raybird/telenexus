@@ -1,0 +1,48 @@
+# 驗證紀錄 - Issue 0037 第二階段
+
+2026-12-31，Ubuntu 26.04、GTK 4.22、libadwaita 1.9.1、Docker 28.1。範圍是 SCN-007、008 與 TBD-3 的三個小問題；其他 Scenario 重跑原有測試，證據見[第一階段](./verification.md)。視窗測試使用假的 `docker` 與暫時的家目錄，資料是合成的。
+
+## 命令與結果
+
+| 檢查 | 結果 |
+|---|---|
+| `npm test` | 1084 項全過（桌面程式的 Python 測試組合併計算，其中 `test_control` 41 項） |
+| `npx tsc --noEmit`、`npm run lint`、`npm run test:installer` | 通過 |
+| `test_window.py` | 63 項全過（第一階段 51、新增 12），分組同時執行 |
+| 由 v2.48.0 的 `installer.py` 更新到新版（暫時的家目錄） | 裝上的檔案與來源完全相同；管理的部署保留。之後選深色，再以一行指令的流程重新安裝，部署與外觀都保留 |
+| 以 `read_logs()` 讀一個執行中的真實部署（唯讀，只統計不輸出內容） | 0.23 秒，四個服務共 60 行；設定裡的密碼沒有出現在結果，也沒有誤遮一般文字 |
+
+## 各 Scenario 的證據
+
+| Scenario | 測試 |
+|---|---|
+| SCN-007 | `test_window.py`：`test_logs_by_service_reload_and_copy`、`test_logs_of_stopped_missing_and_unreadable_services`、`test_late_logs_do_not_replace_the_chosen_service`、`test_chosen_service_stays_while_it_exists`；`test_control.py`：`LogsTest` 6 項（含停止中、超過 500 行、過長的行）、`RedactorTest` |
+| SCN-008 | `test_window.py`：`test_appearance_applies_now_and_next_time`、`test_manage_another_deployment`、`test_wrong_folder_keeps_the_current_deployment`、`test_deployment_cannot_change_during_an_operation`、`test_missing_deployment_can_be_chosen_from_the_window`、`test_version_and_project_address`；`test_control.py`：`ConfigTest` |
+| SCN-001、006 | 最小寬度、放大文字與鍵盤的測試加入兩個新頁面 |
+
+畫面：[執行紀錄](./logs-light.webp)、[設定（深色）](./settings-dark.webp)
+
+## TBD-3 的處理
+
+| 問題 | 原因 | 處理與證據 |
+|---|---|---|
+| 文字變短時留下殘影 | GTK 的自動字型模式算出的文字範圍少 1 像素：重畫時清不到最上面那一排，「工」的上緣也被切掉。預設、GL 與 Cairo 三種繪圖方式都能重現，和指定中文字型無關 | 改用系統的字型設定（`gtk-font-rendering` 為 manual）。在五種字型微調設定下重現同一個步驟，都沒有殘影，「工」也完整。自動測試只檢查這個設定，畫面是人工看的 |
+| 換步驟後服務狀態晚 5 秒 | 只靠定時查詢 | 換步驟時立即重查；上一次查詢還沒回來時，回來後補查一次：`test_services_are_read_again_when_the_step_changes` |
+| `manifest.json` 沒有讀取權限時寫成「不完整」 | 和檔案損壞用同一種處理 | 改為「讀不到內容」：`test_one_unreadable_backup_does_not_hide_the_others` |
+
+## 反向檢查
+
+在複本裡故意改壞 23 處，全部有測試失敗：不遮蔽、先遮蔽再拿掉顏色碼、不看 Compose 裡的密碼、不讀 stderr、不依時間排序、不限行數、一個服務讀不到就全部失敗、設定互相蓋掉、採用看不懂的外觀、清單沒權限當成不完整、採用晚到的紀錄、同一頁重複讀取、讀取失敗仍留著舊紀錄、服務增減時換掉選擇、換步驟不重查、查詢中換步驟不補查、不保留外觀、開啟時不套用外觀、不檢查資料夾、操作中可以更改部署、更改按鈕不停用、舊視窗不關閉、恢復自動字型模式。
+
+## 測試過程發現並修正的問題
+
+- 紀錄沒有使用等寬字型：建立元件時指定的樣式蓋掉了它。
+- 鍵盤焦點移到側欄時會重複選取同一頁，因此多讀一次紀錄。
+- 「專案網址」的圖示不在標準圖示集，改用標準圖示。
+
+## 限制
+
+- 選擇資料夾的系統視窗用替身測試，沒有實際點過。
+- 沒有固定格式、名稱也看不出來的密碼不會被遮蔽；聊天編號與訊息片段也不會。頁面會提醒分享前先確認。
+- 升級會重建容器，重建之前的紀錄由 Docker 刪除，看不到。
+- 更新到正式發布的版本，要等發版後才能在正式安裝上實測。

@@ -62,7 +62,9 @@ class Overview(Gtk.Stack):
         self.problem_detail = label("", "muted", "caption", "monospace", selectable=True, xalign=0.5)
         self.retry = button("重試", lambda _b: window.refresh(), "suggested-action")
         self.retry.set_halign(Gtk.Align.CENTER)
-        content = box(VERTICAL, self.problem_text, self.problem_detail, self.retry, spacing=18)
+        self.choose = button("選擇部署資料夾", lambda _b: window.show_page("settings"))
+        self.choose.set_halign(Gtk.Align.CENTER)
+        content = box(VERTICAL, self.problem_text, self.problem_detail, self.retry, self.choose, spacing=18)
         self.problem = Adw.StatusPage(icon_name="dialog-warning-symbolic", child=content, css_classes=["compact", "trouble"])
         return self.problem
 
@@ -98,12 +100,13 @@ class Overview(Gtk.Stack):
         self.loading.set_title(title)
         self.set_visible_child_name("loading")
 
-    def show_problem(self, heading: str, message: str, hint: str, detail: str) -> None:
+    def show_problem(self, heading: str, message: str, hint: str, detail: str, wrong_folder: bool = False) -> None:
         self.problem.set_title(heading)
         self.problem.set_description(GLib.markup_escape_text(message))
         self.problem_text.set_label(hint)
         self.problem_detail.set_label(detail)
         self.problem_detail.set_visible(bool(detail))
+        self.choose.set_visible(wrong_folder)
         if self.get_visible_child_name() != "problem":
             self.set_visible_child_name("problem")
             self.window.focus_on(self, self.retry)  # 否則焦點落在可選取的文字上，整段反白

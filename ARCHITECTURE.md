@@ -216,7 +216,7 @@ TeleNexus 目前是一套本地 AI control plane，而不是單純的 Telegram b
 
 ### 5. 桌面控制程式（issue 0035、0036、0037）
 
-1. `desktop/telenexus_desktop/` 執行在主機上，不在容器裡。視窗只負責顯示與確認：`app.py` 是視窗與操作的確認，`overview.py`、`updates.py` 是兩個頁面，`operation.py` 是兩頁共用的進度，`theme.py` 與 `style.css` 是配色與字型。`deployment.py` 以部署目錄執行 `docker compose`
+1. `desktop/telenexus_desktop/` 執行在主機上，不在容器裡。視窗只負責顯示與確認：`app.py` 是視窗與操作的確認，`overview.py`、`updates.py`、`log_view.py`、`settings.py` 是四個頁面，`operation.py` 是前兩頁共用的進度，`logs.py` 讀取並遮蔽執行紀錄，`config.py` 記住管理的部署與外觀，`theme.py` 與 `style.css` 是配色與字型。`deployment.py` 以部署目錄執行 `docker compose`
 2. 停止或升級前，`Deployment.work()` 以 `docker compose exec` 讀 telenexus 的 `127.0.0.1:3041/activity`（`src/services/activity-server.ts`，佇列數量）與 runner `/health` 的 `activeRuns`；查不到就是無法判斷，不當成閒置
 3. 操作由 `worker.py` 在自己的 session 執行，持有檔案鎖並寫進度檔；視窗每秒讀進度檔，所以關閉視窗不影響操作
 4. `upgrade.py` 依序下載、停止、備份、檢查備份、執行目標版本的 `scripts/install.sh --upgrade`、核對健康與版本；`_recover()` 接住停止服務之後的所有例外：部署檔沒動過就恢復服務，動過就提供 `restore.sh`

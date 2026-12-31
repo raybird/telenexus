@@ -71,6 +71,9 @@ def fonts(system: str) -> str:
 def apply(display: Gdk.Display) -> None:
     """套用到這個螢幕上的所有視窗，並跟著淺色、深色切換。"""
     settings = Gtk.Settings.get_for_display(display)
+    if settings.find_property("gtk-font-rendering"):  # GTK 4.16 起
+        # 自動模式算出的文字範圍會少 1 像素：「工」的上緣被切掉，文字改變時也留下殘影。改用系統的字型設定就沒有
+        settings.set_property("gtk-font-rendering", Gtk.FontRendering.MANUAL)
     if Gtk.IconTheme(theme_name=ICON_THEME).has_icon("go-home-symbolic"):
         settings.set_property("gtk-icon-theme-name", ICON_THEME)
     manager = Adw.StyleManager.get_for_display(display)
@@ -88,3 +91,8 @@ def apply(display: Gdk.Display) -> None:
     update()
     for provider in (colors, style):
         Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+def set_appearance(name: str) -> None:
+    schemes = {"light": Adw.ColorScheme.FORCE_LIGHT, "dark": Adw.ColorScheme.FORCE_DARK}
+    Adw.StyleManager.get_default().set_color_scheme(schemes.get(name, Adw.ColorScheme.DEFAULT))

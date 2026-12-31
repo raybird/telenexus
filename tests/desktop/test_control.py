@@ -10,9 +10,10 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from support import NEW, OLD, ROOT, SERVICES, TOKEN, DesktopCase, compose_text
-from telenexus_desktop import progress, releases, worker
+from telenexus_desktop import config, progress, releases, worker
 from telenexus_desktop.backups import list_backups
 from telenexus_desktop.deployment import Deployment, Problem
+from telenexus_desktop.logs import LINE_LIMIT, TAIL, read_logs
 from telenexus_desktop.shell import OperationError, Redactor
 
 CHANGELOG = """# 更新紀錄
@@ -242,6 +243,7 @@ class OverviewDataTest(DesktopCase):
             "沒有退回腳本": lambda path: (path / "restore.sh").unlink(),
             "沒有通過檢查": lambda path: (path / "manifest.json").unlink(),
             "清單壞掉": lambda path: (path / "manifest.json").write_text("[]"),
+            "清單不是文字": lambda path: (path / "manifest.json").write_bytes(b"\xff\xfe"),
             "清單是空的": lambda path: (path / "manifest.json").write_text('{"files": {}}'),
         }
         for number, (name, damage) in enumerate(breakages.items()):
@@ -256,6 +258,9 @@ class OverviewDataTest(DesktopCase):
         self.make_backup("20260101-080000-v2.44.0-to-v2.45.0")
         locked.chmod(0)
         self.addCleanup(locked.chmod, 0o700)
+        self.assertEqual([(backup.size is None, backup.complete) for backup in list_backups(self.path)], [(True, False), (False, True)])
+        locked.chmod(0o700)
+        (locked / "manifest.json").chmod(0)  # 只有清單讀不到，也是讀不到內容，不是不完整
         self.assertEqual([(backup.size is None, backup.complete) for backup in list_backups(self.path)], [(True, False), (False, True)])
 
     @unittest.skipIf(os.geteuid() == 0, "root 讀得到所有檔案")
@@ -272,6 +277,84 @@ class OverviewDataTest(DesktopCase):
         self.assertTrue(worker.execute(self.path, "restart"))
         for step in progress.read_progress(self.path)["steps"]:
             self.assertTrue(before <= step["started"] <= step["finished"] <= time.time(), step)
+
+
+class LogsTest(DesktopCase):
+    """issue 0037 SCN-007。"""
+
+    def texts(self, service=None):
+        return [line.text for line in read_logs(self.deployment, service).lines]
+
+    def test_all_services_in_order_and_both_streams(self):
+        self.set_state(logs={
+            "telenexus": [["stdout", "2026-01-01T00:00:01.000000000Z 一"], ["stderr", "2026-01-01T00:00:03.000000000Z 三"]],
+            "memoria": [["stderr", "2026-01-01T00:00:02.000000000Z 二"]], "agent-runner": [], "tunnel-manager": [],
+        })  # fmt: skip
+        logs = read_logs(self.deployment)
+        self.assertEqual([(line.service, line.text) for line in logs.lines], [("主服務", "一"), ("長期記憶", "二"), ("主服務", "三")])
+        self.assertRegex(logs.lines[1].show(with_service=True), r"^\d\d-\d\d \d\d:\d\d:02  \[長期記憶\] 二$")
+        self.assertRegex(logs.lines[1].show(with_service=False), r"^\d\d-\d\d \d\d:\d\d:02  二$")
+        self.assertEqual(self.texts("telenexus"), ["一", "三"])
+
+    def test_secrets_never_leave(self):
+        self.set_state(environment={"EXTRA_SECRET": "only-in-compose"})  # 寫在 Compose 檔，不在 .env
+        half = "web-\x1b[31msecret\x1b[0m"
+        long = "x" * (LINE_LIMIT - 3) + TOKEN  # 截斷的位置剛好在 token 中間
+        self.set_state(logs={"telenexus": [
+            ["stdout", f"2026-01-01T00:00:00.000000000Z {text}"] for text in (f"a {TOKEN}", half, "only-in-compose", long)
+        ]})  # fmt: skip
+        self.assertEqual(self.texts("telenexus")[:3], ["a ***", "***", "***"])
+        shown = "".join(self.texts("telenexus"))
+        self.assertNotIn(TOKEN[:6], shown)
+        self.assertNotIn("\x1b", shown)
+
+    def test_control_characters_long_lines_and_blank_lines(self):
+        stamp = "2026-01-01T00:00:00.000000000Z"
+        self.set_state(logs={"telenexus": [["stdout", f"{stamp} {text}"] for text in ("a\x07b\tc", "", "長" * 5000)]})
+        first, second, third = self.texts("telenexus")
+        self.assertEqual((first, second), ("ab\tc", ""))
+        self.assertTrue(third.endswith("（以下省略）") and len(third) < LINE_LIMIT + 20)
+
+    def test_only_recent_lines_are_read(self):
+        self.set_state(logs={"telenexus": [["stdout", f"2026-01-01T00:00:00.000000000Z {n}"] for n in range(TAIL + 100)]})
+        texts = self.texts("telenexus")
+        self.assertEqual((len(texts), texts[0], texts[-1]), (TAIL, "100", str(TAIL + 99)))
+
+    def test_stopped_services_still_have_logs(self):
+        for name in SERVICES:
+            self.set_box(name, state="exited")
+        self.assertEqual(len(self.texts()), len(SERVICES))
+
+    def test_unreadable_service_does_not_hide_the_others(self):
+        self.set_state(fail={"logs memoria": "configured logging driver does not support reading"})
+        logs = read_logs(self.deployment)
+        self.assertEqual((len(logs.lines), logs.unreadable), (len(SERVICES) - 1, ["長期記憶"]))
+        with self.assertRaisesRegex(OperationError, "讀不到執行紀錄"):
+            read_logs(self.deployment, "memoria")
+        self.set_state(fail={"version": "Cannot connect to the Docker daemon"})
+        with self.assertRaises(Problem):
+            read_logs(self.deployment)
+
+
+class ConfigTest(DesktopCase):
+    """issue 0037 SCN-008：外觀與管理的部署存在同一個檔案，不能互相蓋掉。"""
+
+    def test_settings_do_not_replace_each_other(self):
+        self.assertEqual((config.load_deployment(), config.load_appearance()), (None, "system"))
+        config.save(appearance="dark")
+        config.save_deployment(self.path)
+        self.assertEqual((config.load_deployment(), config.load_appearance()), (self.path.resolve(), "dark"))
+        config.save(appearance="light")
+        self.assertEqual((config.load_deployment(), config.load_appearance()), (self.path.resolve(), "light"))
+
+    def test_older_and_broken_files(self):
+        config.save_deployment(self.path)
+        file = config.config_path()
+        file.write_text(json.dumps({"deployment": "/x"}))  # v2.48.0 以前只有這一項
+        self.assertEqual((str(config.load_deployment()), config.load_appearance()), ("/x", "system"))
+        for text in ("", "[]", "{", '{"deployment": 3, "appearance": "紫色"}', '{"appearance": ["dark"]}'):
+            file.write_text(text)
+            self.assertEqual((config.load_deployment(), config.load_appearance()), (None, "system"), text)
 
 
 class LockTest(DesktopCase):
@@ -355,6 +438,29 @@ class RedactorTest(DesktopCase):
         redact = Redactor(self.path / ".env")
         self.assertEqual(redact("plain-secret, quo ted, has#hash"), "***, ***, ***")
         self.assertEqual(redact("987654321:" + "b" * 35), "***")
+
+    def test_masks_what_looks_like_a_key(self):
+        redact = Redactor(self.path / ".env")
+        key = "Ab1_" * 6
+        for text, expected in {
+            f"用 sk-{key} 呼叫": "用 *** 呼叫",
+            f"nvapi-{key}": "***",
+            f"Authorization: Bearer {key}": "Authorization: Bearer ***",
+            f'{{"apiKey":"{key}","model":"a/b"}}': '{"apiKey":"***","model":"a/b"}',
+            f"password={key}, next": "password=***, next",
+            f"GET https://me:{key}@host/path": "GET https://me:***@host/path",
+            f"eyJhbGciOiJI.{key}.{key}": "***",
+        }.items():
+            self.assertEqual(redact(text), expected)
+        for text in (
+            "tokens: 128000 input", "maxTokens=4096", "token: 12", "[Telegram] editMessage chat=1 succeeded (430ms)",
+            "http://127.0.0.1:3030/path", "nvidia/z-ai/glm-5.3-flash", "basic usage", "2026-01-01T00:00:00Z task-runner-service started",
+        ):  # fmt: skip
+            self.assertEqual(redact(text), text)
+
+    def test_values_that_are_not_secrets_stay(self):
+        (self.path / ".env").write_text("AUTH_ENABLED=true\nKEY=abc\n")
+        self.assertEqual(Redactor(self.path / ".env")("true abc"), "true abc")
 
     def test_compose_text_fixture_matches_real_template(self):
         self.assertIn("image: ghcr.io/raybird/telenexus:latest", (ROOT / "docker-compose.release.yml").read_text())

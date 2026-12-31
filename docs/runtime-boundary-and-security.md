@@ -273,6 +273,7 @@ Web Console 的頁面與 `/api/*` 不在這個伺服器上，所以 `WEB_AUTH_TO
 - **套用到部署目錄的檔案沒有核對雜湊**：`install.sh` 會自己再下載一次部署檔，只靠 HTTPS，和在終端機執行它相同。桌面程式不會從部署目錄更新自己；自行執行部署目錄裡的 `desktop/install.sh` 時，用的就是這份沒有核對的內容。
 - **開啟視窗時會連線 GitHub 一次**查詢最新版本，只帶 `telenexus-desktop` 這個用戶端名稱，不含部署資訊。
 - **總覽只讀取**（issue 0037，2026-12-31）：模型名稱取自 `ai-config.yaml` 與 `data/ai-config.override.yaml` 的 `model`，備份清單取自檔名、大小與 `manifest.json`，不開啟備份內容，也不提供刪除。
+- **執行紀錄先遮蔽再顯示，不寫到磁碟**（issue 0037，2026-12-31）：以 `docker logs` 讀取，只有切換到該頁或按「重新讀取」時才讀。遮蔽的是 `.env` 與 Compose 設定裡名稱像密碼的值，以及看得出格式的金鑰（Telegram token、`sk-` 等常見開頭、JWT、`Bearer`、網址裡的密碼、`apiKey=` 之類的寫法）。沒有固定格式、名稱也看不出來的密碼認不出來；聊天編號與訊息片段不是密碼，不會遮蔽。所以頁面會提醒分享前先確認。
 - **備份是未加密的完整資料**，包含 `.env` 與 OpenCode 登入資料，目錄 0700、檔案 0600。紀錄、進度檔與畫面會遮蔽 `.env` 裡的密碼類設定與 Telegram token。
 
 ### dev/prod 模式說明

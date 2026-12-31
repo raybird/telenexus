@@ -125,3 +125,13 @@ progressbar > trough > progress {
 progressbar > trough {
   background: var(--tn-line);
 }
+
+.tile.log {
+  padding: 0;
+}
+textview.log,
+textview.log > text {
+  background: var(--tn-surface);
+  color: var(--tn-text);
+  font-size: 0.95em;
+}

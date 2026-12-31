@@ -57,9 +57,15 @@ def _read(path: Path) -> Backup | None:
     except OSError:
         return Backup(path, _created(path), before, after, None, False)
     try:
-        files = json.loads((path / "manifest.json").read_text(encoding="utf-8"))["files"]
+        manifest = (path / "manifest.json").read_text(encoding="utf-8")
+    except PermissionError:
+        return Backup(path, _created(path), before, after, None, False)
+    except (OSError, ValueError):
+        manifest = ""
+    try:
+        files = json.loads(manifest)["files"]
         # 只比大小：每次開啟都重算 SHA-256 太慢，內容由 restore.sh 在更動任何東西之前檢查
         complete = bool(files) and "restore.sh" in sizes and all(sizes.get(name) == info["bytes"] for name, info in files.items())
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         complete = False
     return Backup(path, _created(path), before, after, sum(sizes.values()), complete)
