@@ -12,6 +12,8 @@ GitHub：https://github.com/raybird/telenexus/issues/37
 
 ## 現況
 
+**現行 review**: [review-e9b44ec.md](./review-e9b44ec.md)
+
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
 | GitHub issue #37 | `gh issue view 37 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-31 |
