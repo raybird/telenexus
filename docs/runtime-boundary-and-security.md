@@ -272,7 +272,7 @@ Web Console 的頁面與 `/api/*` 不在這個伺服器上，所以 `WEB_AUTH_TO
 - **下載內容要和 GitHub API 提供的 SHA-256 相符**（issue 0036，2026-12-31）：一行指令、更新桌面程式，以及升級前取得的 `install.sh` 與 Compose 檔都一樣，不符或拿不到就停止；只取用正式 release，不用草稿、預發布版或開發分支。這能擋住傳輸中損毀或被調包的檔案，擋不住 GitHub 帳號或 release 本身被竄改，因為雜湊和檔案來自同一個地方，也沒有另外驗證簽章。
 - **套用到部署目錄的檔案沒有核對雜湊**：`install.sh` 會自己再下載一次部署檔，只靠 HTTPS，和在終端機執行它相同。桌面程式不會從部署目錄更新自己；自行執行部署目錄裡的 `desktop/install.sh` 時，用的就是這份沒有核對的內容。
 - **開啟視窗時會連線 GitHub 一次**查詢最新版本，只帶 `telenexus-desktop` 這個用戶端名稱，不含部署資訊。
-- **總覽只讀取**（issue 0037，2026-12-31）：模型名稱取自 `ai-config.yaml` 與 `data/ai-config.override.yaml` 的 `model`，備份清單取自檔名、大小與 `manifest.json`，不開啟備份內容，也不提供刪除。
+- **總覽只讀取**（issue 0037，2026-12-31）：模型名稱取自 `ai-config.yaml` 與 `data/ai-config.override.yaml` 的 `model`，模型有沒有回應取自 `data/model-health-state.json`（只有狀態、失敗種類、時間與模型名稱），備份清單取自檔名、大小與 `manifest.json`，不開啟備份內容，也不提供刪除。
 - **執行紀錄先遮蔽再顯示，不寫到磁碟**（issue 0037，2026-12-31）：以 `docker logs` 讀取，只有切換到該頁、換一個服務或按「重新讀取」時才讀。遮蔽的是 `.env` 與 Compose 設定裡名稱像密碼的值，以及看得出格式的金鑰（Telegram token、`sk-` 等常見供應商的開頭、JWT、`Authorization`、網址裡的密碼，以及這類寫法：`token=…`、`"apiKey":"…"`、`DB_PASS: …`、`--api-key …`）。不在設定裡的密碼，以下情況認不出來：沒有固定格式、名稱也看不出來；沒有引號且少於 6 個字；內容含空白或引號，後面的部分可能留下。聊天編號與訊息片段不是密碼，不會遮蔽。所以頁面會提醒分享前先確認。
 - **備份是未加密的完整資料**，包含 `.env` 與 OpenCode 登入資料，目錄 0700、檔案 0600。紀錄、進度檔與畫面會遮蔽 `.env` 裡的密碼類設定與 Telegram token。
 

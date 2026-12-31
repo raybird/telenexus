@@ -647,6 +647,12 @@ class LookTest(WindowTest):
         self.assertEqual(self.stat("model"), ("a", "mock"))
         self.assertFalse(self.window.overview.model.warning.get_visible())
         self.assertFalse(self.window.overview.change_model.get_visible())
+        # 只有主服務停止時也沒有在檢查
+        for name in SERVICES:
+            self.set_box(name, state="exited" if name == "telenexus" else "running")
+        self.window.refresh()
+        self.until(lambda: self.sees("部分服務異常"))
+        self.assertFalse(self.window.overview.model.warning.get_visible())
 
     def test_unreadable_information_is_not_guessed(self):
         self.set_state(work={"telenexus": [None], "agent-runner": [None]})

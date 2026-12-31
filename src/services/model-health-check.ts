@@ -473,7 +473,6 @@ export async function defaultProbe(model: string, timeoutMs: number): Promise<He
   });
 }
 
-/** 供 context snapshot 讀取目前狀態;讀不到就回 null（尚未跑過第一次檢查）。 */
 /** 停用檢查後不會再更新,留著會讓狀態頁與桌面程式一直顯示舊的失敗。 */
 function clearState(statePath: string): void {
   try {
@@ -483,6 +482,7 @@ function clearState(statePath: string): void {
   }
 }
 
+/** 供 context snapshot 讀取目前狀態;讀不到就回 null（尚未跑過第一次檢查）。 */
 export function readHealthState(statePath: string): HealthState | null {
   return readState(statePath);
 }

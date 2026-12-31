@@ -81,8 +81,9 @@ def read_snapshot(path: Path) -> Snapshot:
     deployment = Deployment(path)
     found, error = attempt(status)
     model = attempt(deployment.model)[0]
-    # 服務停止時沒有在檢查，留下的是舊結果
-    problem = deployment.model_problem(model) if model and found and found.overall != "stopped" else None
+    # 檢查由主服務執行；它停止時留下的是舊結果
+    checking = found and any(service.name == "telenexus" and service.container and service.container.running for service in found.services)
+    problem = deployment.model_problem(model) if model and checking else None
     return Snapshot(found, error, model, problem, attempt(lambda: list_backups(path))[0])
 
 

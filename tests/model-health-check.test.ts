@@ -9,10 +9,10 @@ import {
   failureSignature,
   interpretProbeOutput,
   isRealSuccessEvent,
+  readHealthState,
   startModelHealthCheck,
   type HealthCheckOutcome,
-  type HealthState,
-  readHealthState
+  type HealthState
 } from '../src/services/model-health-check.js';
 import { addIssueHook } from '../src/utils/errors.js';
 
@@ -336,6 +336,25 @@ test('狀態記下測的是哪個模型；換了模型仍失敗時，故障時�
   assert.equal(readHealthState(statePath)?.since, 3_000);
   assert.equal(sent.length, 2);
   assert.match(sent[1] ?? '', /vendor\/b/);
+});
+
+test('換了模型後成功時，仍會通知恢復', async () => {
+  const sent: string[] = [];
+  let model = 'vendor/a';
+  const check = startModelHealthCheck({
+    connector: { sendMessage: async (_id: string, text: string) => void sent.push(text) } as never,
+    adminUserId: '1',
+    resolveModel: () => model,
+    probe: async (id) =>
+      id === 'vendor/a' ? { ok: false, category: 'unknown', message: '逾時' } : { ok: true },
+    statePath: tempStatePath(),
+    intervalMs: 0
+  });
+  await check.runOnce();
+  model = 'vendor/b';
+  await check.runOnce();
+  assert.equal(sent.length, 2);
+  assert.match(sent[1] ?? '', /恢復/);
 });
 
 test('升級前的狀態沒有記模型時，沿用原本的故障時間，不重複通知', async () => {
