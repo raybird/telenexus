@@ -1,11 +1,9 @@
 """issue 0035 SCN-002～006、009：狀態、啟停、工作判斷、更新查詢與操作鎖。"""
 
-import fcntl
 import json
 import os
 import subprocess
 import sys
-import threading
 import time
 import unittest
 from unittest import mock
@@ -170,6 +168,16 @@ class OperationTest(DesktopCase):
         data = progress.read_progress(self.path)
         self.assertEqual(data["detail"], "port is already allocated ***")
 
+    def test_secret_cut_by_the_length_limit_is_still_masked(self):
+        """很長的輸出只留最後一段；密碼剛好在切開的位置時，也不能留下後半截。"""
+        for shown in range(1, 40, 6):
+            for limit in (2000, 4000):
+                self.set_state(fail={"up": TOKEN + "x" * (limit - shown)})
+                self.assertFalse(worker.execute(self.path, "start"))
+                detail = progress.read_progress(self.path)["detail"]
+                self.assertNotIn("A", detail, (shown, limit))
+                self.assertLessEqual(len(detail), 4000)
+
     def test_success_needs_every_service_ready(self):
         self.patch(mock.patch.object(worker, "READY_TIMEOUT", 0.05))
         self.set_state(health_after_up={"agent-runner": "unhealthy"})
@@ -194,11 +202,8 @@ class LockTest(DesktopCase):
 
     def test_progress_polling_never_blocks_an_operation(self):
         """視窗查詢進度時會短暫占用鎖，不能讓操作誤以為有另一個操作。"""
-        with (progress.state_dir(self.path) / "lock").open("a") as file:
-            fcntl.flock(file, fcntl.LOCK_SH)
-            threading.Timer(0.2, lambda: fcntl.flock(file, fcntl.LOCK_UN)).start()
-            with progress.operation_lock(self.path):
-                pass
+        with self.polled_by_window(), progress.operation_lock(self.path):
+            pass
 
     def test_worker_survives_its_parent(self):
         """視窗開啟操作後就結束，操作照樣做完。"""

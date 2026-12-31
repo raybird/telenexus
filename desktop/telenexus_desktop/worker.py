@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .deployment import Deployment
 from .progress import Progress, operation_lock
-from .shell import OperationError, Redactor
+from .shell import Interrupted, OperationError, Redactor, ignore_termination
 from .upgrade import STEPS, Upgrade
 
 READY_TIMEOUT = 240.0
@@ -61,16 +61,17 @@ def execute(path: Path, operation: str, target: str | None = None, interrupt_wor
             deployment = Deployment(path)
             if upgrading:
                 Upgrade(deployment, target or "", interrupt_work=interrupt_work, progress=progress).execute()
+                ignore_termination()
                 progress.finish(True, f"已升級到 {target}。")
                 with suppress(Exception):  # 升級已經成功，後面的事失敗了也不改變結果
                     progress.update(message=f"已升級到 {target}。" + _refresh_app(path))
             else:
                 progress.finish(True, _simple(deployment, operation, progress))
             return True
-        except OperationError as error:
-            progress.finish(False, redact(error.message), redact(error.detail))
+        except (OperationError, Interrupted) as error:
+            progress.finish(False, redact(error.message), redact.tail(error.detail))
         except BaseException:  # 任何意外都要留下結果，不能讓視窗一直停在進行中
-            progress.finish(False, "發生沒有預期的錯誤。", redact(traceback.format_exc()[-2000:]))
+            progress.finish(False, "發生沒有預期的錯誤。", redact.tail(traceback.format_exc()))
         return False
 
 
@@ -85,8 +86,8 @@ def _refresh_app(path: Path) -> str:
 
 
 def _terminated(signum, _frame):
-    signal.signal(signum, signal.SIG_IGN)  # 只中斷一次，之後要把服務恢復
-    raise OperationError(f"操作被系統要求停止（訊號 {signum}）。")
+    ignore_termination()  # 只中斷一次，之後要把服務恢復
+    raise Interrupted(f"操作被系統要求停止（訊號 {signum}）。")
 
 
 def main() -> int:
@@ -103,6 +104,9 @@ def main() -> int:
     except OperationError as error:  # 拿不到鎖：不能動別人的進度檔
         print(error.message, file=sys.stderr)
         return 3
+    except Interrupted as error:  # 還沒開始，或結果已經寫好
+        print(error.message, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

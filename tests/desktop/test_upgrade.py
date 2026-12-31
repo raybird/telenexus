@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tarfile
 import time
@@ -10,7 +11,7 @@ import unittest
 from unittest import mock
 
 from support import NEW, OLD, SERVICES, TOKEN, DesktopCase, compose_text
-from telenexus_desktop import progress, upgrade, worker
+from telenexus_desktop import deployment, progress, shell, upgrade, worker
 from telenexus_desktop.shell import OperationError
 
 
@@ -83,6 +84,11 @@ class SuccessTest(UpgradeCase):
     def test_failing_to_update_the_app_is_still_a_success(self):
         self.patch(mock.patch.object(worker, "_refresh_app", side_effect=TimeoutError("slow")))
         self.assertEqual(self.upgrade()["status"], "succeeded")
+
+    def test_service_dropped_by_the_new_version_stays_stopped(self):
+        self.set_state(removed={NEW: ["tunnel-manager"]})
+        self.assertEqual(self.upgrade()["status"], "succeeded")
+        self.assertEqual(self.running(), sorted(set(SERVICES) - {"tunnel-manager"}), "舊版容器不能和新版一起執行")
 
     def test_optional_service_moves_to_the_new_version_too(self):
         self.set_box("memoria-ui")
@@ -167,14 +173,6 @@ class FailureBeforeInstallTest(UpgradeCase):
         self.assertFalse(worker.execute(self.path, "upgrade", OLD))
         self.assertEqual(self.actions(), [])
 
-    def test_unexpected_error_anywhere_after_stopping_still_resumes(self):
-        for step in ("_create_backup", "_archive", "_verify_backup", "_deployment_digest"):
-            for error in (RuntimeError("bug"), OSError(28, "No space left on device"), OperationError("終止")):
-                with self.subTest(step=step, error=error), mock.patch.object(upgrade.Upgrade, step, side_effect=error):
-                    data = self.upgrade()
-                    self.assert_untouched(data)
-                    self.assertIn("服務已恢復成升級前的狀態", data["message"])
-
     def test_full_disk_never_leaves_services_stopped(self):
         """備份寫到一半磁碟滿了：連紀錄與進度都寫不進去，服務還是要恢復。"""
         real = progress.write_private
@@ -206,6 +204,62 @@ class FailureBeforeInstallTest(UpgradeCase):
         self.set_state(fail={})
         self.assertEqual(self.upgrade()["status"], "succeeded")
         self.assertIn("old-service", self.running())
+
+
+class UnexpectedErrorTest(UpgradeCase):
+    def test_unexpected_error_anywhere_after_stopping_still_resumes(self):
+        for step in ("_create_backup", "_archive", "_verify_backup", "_deployment_digest"):
+            for error in (RuntimeError("bug"), OSError(28, "No space left on device"), OperationError("終止")):
+                with self.subTest(step=step, error=error), mock.patch.object(upgrade.Upgrade, step, side_effect=error):
+                    data = self.upgrade()
+                    self.assert_untouched(data)
+                    self.assertIn("服務已恢復成升級前的狀態", data["message"])
+
+
+class TerminationTest(UpgradeCase):
+    """登出或關機時系統會送 SIGTERM；不論正在做什麼，都要停下來並恢復服務。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, worker._terminated))
+
+    def terminate_during(self, *words):
+        """第一次執行含有這些字的命令時收到 SIGTERM。"""
+        real = shell.run
+        sent = []
+
+        def run(args, **options):
+            if not sent and all(any(word in item for item in args) for word in words):
+                sent.append(args)
+                os.kill(os.getpid(), signal.SIGTERM)
+            return real(args, **options)
+
+        self.sent = sent
+        for module in (deployment, upgrade):
+            self.patch(mock.patch.object(module, "run", run))
+
+    def test_never_mistaken_for_an_ordinary_failure(self):
+        for words in (("image", "inspect"), ("volume", "inspect"), ("exec", "telenexus"), ("exec", "agent-runner")):
+            with self.subTest(words=words):
+                signal.signal(signal.SIGTERM, worker._terminated)
+                self.set_state(calls=[])
+                self.terminate_during(*words)
+                data = self.upgrade()
+                self.assertTrue(self.sent)
+                self.assert_untouched(data)
+                self.assertNotIn("stop", self.actions())
+                self.assertIn("系統要求停止", data["message"])
+
+    def test_resumes_when_services_were_already_stopped(self):
+        self.terminate_during("stop")
+        data = self.upgrade()
+        self.assert_untouched(data)
+        self.assertIn("系統要求停止", data["message"])
+        self.assertIn("服務已恢復成升級前的狀態", data["message"])
+
+    def test_finished_upgrade_stays_a_success(self):
+        self.patch(mock.patch.object(worker, "_refresh_app", side_effect=lambda _: os.kill(os.getpid(), signal.SIGTERM) or ""))
+        self.assertEqual(self.upgrade()["status"], "succeeded")
 
 
 class FailureAfterInstallTest(UpgradeCase):
@@ -241,6 +295,14 @@ class FailureAfterInstallTest(UpgradeCase):
                 (self.path / "docker-compose.yml").write_text(compose_text(OLD))
                 shutil.rmtree(self.path / "backups", ignore_errors=True)
                 self.assert_not_rolled_back(self.upgrade())
+
+    def test_secret_cut_by_the_length_limit_is_still_masked(self):
+        for limit in (2000, 4000):
+            self.installer = f"echo '{TOKEN}{'x' * (limit - 20)}'; exit 1\n"
+            data = self.upgrade()
+            self.assertNotIn("AAAA", data["detail"])
+            self.assertNotIn("AAAA", "".join(path.read_text() for path in self.path.glob("backups/*/upgrade.log")))
+            shutil.rmtree(self.path / "backups")
 
     def test_restore_command_is_recorded_before_installing(self):
         """程序在套用途中被強制終止時，畫面仍要有退回命令。"""
@@ -297,7 +359,10 @@ class RestoreTest(UpgradeCase):
             self.assertEqual([(p.name, p.read_text()) for p in volume.iterdir()], [("content", key)])
         self.assertEqual({box["image"].rpartition(":")[2] for box in self.state["boxes"].values()}, {OLD})
         self.assertEqual(self.running(), sorted([*SERVICES, "memoria-ui"]))
-        self.assertEqual(list(self.path.glob(".restore.*")), [])
+        self.assertEqual(self.leftovers(), [])
+
+    def leftovers(self):
+        return list(self.path.glob(".telenexus-restore.*"))
 
     def kept(self):
         return [(path / "moltbot.db").read_text() for path in sorted(self.path.glob("data.before-restore-*"))]
@@ -321,6 +386,33 @@ class RestoreTest(UpgradeCase):
                     shutil.rmtree(self.path / "data")  # 上次剛好在搬走之後中斷
                 self.restore()
                 self.assert_restored()
+
+    def test_cleans_up_after_an_interrupted_run(self):
+        """強制終止時留下的暫存裡有 .env 與整份 data/。"""
+        left = self.path / ".telenexus-restore.aB3xYz"
+        left.mkdir()
+        (left / ".env").write_text(TOKEN)
+        self.restore()
+        self.assert_restored()
+
+    def test_files_that_cannot_be_deleted_do_not_block_it(self):
+        locked = self.path / "skills/root-owned"
+        locked.mkdir()
+        (locked / "file").write_text("x")
+        locked.chmod(0o555)
+        self.addCleanup(lambda: [p.chmod(0o755) for p in self.path.rglob("root-owned")])
+        self.assertIn("刪不掉", self.restore())
+        self.assertFalse((self.path / "skills/root-owned").exists())
+        for left in self.leftovers():
+            for path in left.rglob("root-owned"):
+                path.chmod(0o755)
+        self.restore()
+        self.assert_restored()
+
+    def test_open_window_does_not_block_it(self):
+        with self.polled_by_window():
+            self.restore()
+        self.assert_restored()
 
     def test_damaged_backup_changes_nothing(self):
         (self.script.parent / "opencode_auth.tar.gz").write_bytes(b"broken")

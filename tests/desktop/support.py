@@ -1,18 +1,21 @@
 """合成的部署目錄，搭配 fake_docker.py。"""
 
+import fcntl
 import json
 import os
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "desktop"))
 
-from telenexus_desktop import deployment, releases, upgrade  # noqa: E402
+from telenexus_desktop import deployment, progress, releases, upgrade  # noqa: E402
 from telenexus_desktop.deployment import Deployment  # noqa: E402
 
 TOKEN = "123456789:" + "A" * 35
@@ -37,6 +40,17 @@ sed -i 's/:{OLD}/:{NEW}/' docker-compose.yml
 docker compose up -d --force-recreate
 echo "部署完成 TELEGRAM_TOKEN={TOKEN}"
 """
+
+
+@contextmanager
+def polled_by_window(state: Path):
+    """視窗每秒查一次進度，會短暫占用鎖。"""
+    with (state / "lock").open("a") as file:
+        fcntl.flock(file, fcntl.LOCK_SH)
+        timer = threading.Timer(0.3, lambda: fcntl.flock(file, fcntl.LOCK_UN))
+        timer.start()
+        yield
+        timer.join()
 
 
 class DesktopCase(unittest.TestCase):
@@ -92,6 +106,9 @@ class DesktopCase(unittest.TestCase):
         (bundle / "docker-compose.yml").write_text(compose_text(tag))
         (bundle / "scripts" / "install.sh").write_text(self.installer)
         return bundle
+
+    def polled_by_window(self):
+        return polled_by_window(progress.state_dir(self.path))
 
     # --- 假 docker 的狀態 --------------------------------------------------
 

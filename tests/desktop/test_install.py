@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import ROOT
+from support import ROOT, polled_by_window
 
 APP_ID = "io.github.raybird.TeleNexus"
 HAS_GTK = subprocess.run(
@@ -97,7 +97,10 @@ class InstallTest(unittest.TestCase):
 
         # 部署移走之後仍可以從安裝的位置移除，部署本身不動
         before = sorted(path.name for path in self.deployment.iterdir())
-        removed = self.run_script("--remove", script=self.home / ".local/share/telenexus-desktop/install.sh")
+        state = self.home / ".local/state/telenexus-desktop/key"
+        state.mkdir(parents=True)
+        with polled_by_window(state):  # 視窗還開著也能移除
+            removed = self.run_script("--remove", script=self.home / ".local/share/telenexus-desktop/install.sh")
         self.assertEqual(removed.returncode, 0, removed.stderr)
         self.assertEqual(self.files(), [])
         self.assertEqual(sorted(path.name for path in self.deployment.iterdir()), before)

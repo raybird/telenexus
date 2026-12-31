@@ -54,6 +54,8 @@ def config(directory, files):
         services[name] = {"image": f"{repo}:{tag}"}
     if state.get("custom_service"):  # 使用者在 override 加的服務，版本和 TeleNexus 無關
         services["redis"] = {"image": "redis:7"}
+    for name in state.get("removed", {}).get(tag, []):  # 這個版本的部署檔已經沒有的服務
+        del services[name]
     services["memoria-ui"]["profiles"] = ["memory-ui"]
     services["telenexus"].update(
         environment={"TELEGRAM_TOKEN": "123456789:" + "A" * 35, "WEB_ENABLED": state.get("web_enabled", "true")},

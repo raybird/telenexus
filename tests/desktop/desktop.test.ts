@@ -12,6 +12,8 @@ const SUITES = [
   // 每個案例都要走一次升級，分開同時跑
   'test_upgrade.SuccessTest',
   'test_upgrade.FailureBeforeInstallTest',
+  'test_upgrade.UnexpectedErrorTest',
+  'test_upgrade.TerminationTest',
   'test_upgrade.FailureAfterInstallTest',
   'test_upgrade.RestoreTest',
   'test_upgrade.WorkTest'
@@ -28,7 +30,7 @@ describe('issue 0035 桌面控制程式', { concurrency: true }, () => {
       child.stderr.on('data', (chunk) => (output += chunk));
       const code = await new Promise((resolve) => child.on('close', resolve));
       assert.equal(code, 0, output);
-      assert.match(output, /Ran [1-9]\d* tests/);
+      assert.match(output, /Ran [1-9]\d* tests?/);
     });
   }
 });

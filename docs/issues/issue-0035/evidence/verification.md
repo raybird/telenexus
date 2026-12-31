@@ -1,6 +1,6 @@
 # 驗證紀錄
 
-2026-12-30，Ubuntu 26.04、GTK 4.22、libadwaita 1.9、Docker 28.1、Compose 2.35。全部使用合成資料；沒有使用正式部署的 token、連接埠或 volume。
+2026-12-30～31，Ubuntu 26.04、GTK 4.22、libadwaita 1.9、Docker 28.1、Compose 2.35。全部使用合成資料；沒有使用正式部署的 token、連接埠或 volume。
 
 ## 自動測試（跟著 `npm test`）
 
@@ -12,11 +12,17 @@
 | `tests/activity-server.test.ts`、`tests/runner-disconnect-cancel.test.ts` | 主服務與 runner 回報的工作數 | SCN-004 |
 | `tests/docker/web-console-exposure.test.ts` | 健康檢查跟著 `WEB_PORT`；`WEB_ENABLED=false` 時改查 3041 | SCN-002 |
 
-結果：`npm test` 1077 項全過、`npm run lint`、`npm run build`、`npm run test:installer` 都通過。
+結果：`npm test` 1079 項全過、`npm run lint`、`npm run build`、`npm run test:installer` 都通過。
 
 **反向確認**：把操作核心改壞 18 處各跑一次（例如不停止就備份、失敗不恢復、不看 `tar` 結束碼、不核對版本、紀錄不遮蔽、把無法判斷當成閒置、不核對工作目錄、沒有鎖），其中 1 處是對照組（沒有改動），其餘 17 處都有測試失敗。「不看 `tar` 結束碼」起初只被另一個不穩定的測試碰巧擋下，已補上專屬測試並重跑確認。健康檢查測試對 `6d115de` 的 Compose 檔失敗，對現在的通過。
 
 **第一次審查後**（[review-dfde8a0.md](../review-dfde8a0.md)，M1～M3、S1～S8）：每項修正都先補測試，再逐項把修正拿掉確認測試會失敗，共 18 處。其中 2 處起初沒被抓到（寫紀錄失敗、`COMPOSE_*` 環境變數），補強測試後重跑確認。
+
+**增量覆審後**（[review-11e7b50.md](../review-11e7b50.md)，R1、R2 與四項小建議，2026-12-31）：
+
+- 先補測試，修正前每一項都失敗，修正後通過。過程中另外找到一個同類問題：視窗開著時執行 `restore.sh`，會碰上視窗每秒一次的鎖查詢而誤報「另一個操作正在進行」，一併修正。
+- 逐項把修正拿掉，13 處有 12 處測試失敗。沒有失敗的一處是把 `Interrupted` 改成繼承 `Exception`：目前的程式沒有會吃掉它的地方，結果相同；保留 `BaseException` 是為了以後新增的程式。
+- 停止要求：以真正的程序執行升級（假的 `docker`），在隨機時間點送 SIGTERM 共 190 次。完成前收到的全部停下來，不是恢復成升級前的服務，就是提供退回命令；修正前覆審量到約 150 次有 10 次被忽略。
 
 ## 視窗（`tests/desktop/test_window.py`，手動執行）
 
@@ -30,7 +36,7 @@
 
 1. 啟動 v2.45.0，在 `data/` 與三個 volume 放入合成資料。
 2. 備份途中失敗：四個服務恢復成 v2.45.0 且健康，資料相同。
-3. 升級到 v2.45.1：12 秒，四個服務健康且版本正確，資料相同，備份檔 0600，紀錄沒有 token。
+3. 升級到 v2.45.1：13 秒，四個服務健康且版本正確，資料相同，備份檔 0600，紀錄沒有 token。
 4. 改掉資料、清空 `docker-compose.yml` 後執行產生的 `restore.sh`：回到 v2.45.0，資料、擁有者與權限和升級前相同，備份檔沒有變化，改掉的 `data/` 保留在旁邊。
 5. 其他專案的容器與 volume 前後完全相同；測試專案已清除。
 

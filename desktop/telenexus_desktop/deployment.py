@@ -292,7 +292,7 @@ class Deployment:
 
     def recent_logs(self, services: list[str]) -> str:
         try:
-            return self.compose("logs", "--no-color", "--tail", "20", *services, timeout=30)[-4000:]
+            return self.compose("logs", "--no-color", "--tail", "20", *services, timeout=30)
         except OperationError as error:
             return error.detail
 

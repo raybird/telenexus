@@ -423,10 +423,10 @@ class Window(Adw.ApplicationWindow):
         in_background(lambda: Deployment(self.path).work(), answered)
 
     def _redacted(self, text: str) -> str:
-        return Redactor(self.path / ".env")(text)
+        return Redactor(self.path / ".env").tail(text)
 
     def _alert(self, heading: str, error: OperationError) -> None:
-        body = self._redacted(f"{error.message}\n\n{error.detail}".strip())
+        body = f"{self._redacted(error.message)}\n\n{self._redacted(error.detail)}".strip()
         dialog = Adw.AlertDialog(heading=heading, body=body, close_response="ok")
         dialog.add_response("ok", "關閉")
         dialog.present(self)

@@ -22,7 +22,7 @@
 | 3 | 狀態、啟停與操作鎖 | SCN-002、003、004、009 | 1、2 | 測試證明只影響選定部署且不會同時執行 | ✅ 已完成（2026-12-30，[驗證紀錄](./evidence/verification.md)） |
 | 4 | GTK 視窗與開啟主控台 | SCN-002～009 | 3、issue 0034 | 實際視窗操作與截圖；服務全停時可以開啟 | ✅ 已完成（2026-12-30，[驗證紀錄](./evidence/verification.md)） |
 | 5 | 桌面圖示安裝、移除與 bundle | SCN-001 | 4 | 重複安裝與移除測試通過；bundle 內容測試通過 | ✅ 已完成（2026-12-30，[驗證紀錄](./evidence/verification.md)） |
-| 6 | 文件、完整驗證與獨立審查 | 全部 | 1～5 | build、test、lint、`test:installer` 全過；審查 PASS | 🔄 文件與驗證完成，待獨立審查（[驗證紀錄](./evidence/verification.md)） |
+| 6 | 文件、完整驗證與獨立審查 | 全部 | 1～5 | build、test、lint、`test:installer` 全過；審查 PASS | 🔄 文件與驗證完成，審查建議已修正，待覆審（[驗證紀錄](./evidence/verification.md)） |
 
 ## 測試策略
 

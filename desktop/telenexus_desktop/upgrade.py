@@ -20,7 +20,7 @@ from pathlib import Path
 from . import releases
 from .deployment import COMPOSE_FILE, IMAGE, OVERRIDE_FILES, Container, Deployment, image_version
 from .progress import Progress, state_dir, write_private
-from .shell import OperationError, Redactor, clean_env, run
+from .shell import Interrupted, OperationError, Redactor, clean_env, ignore_termination, run
 
 STEPS = [
     ("check", "檢查部署與版本"),
@@ -59,6 +59,7 @@ class Upgrade:
         self.files_before = ""
         self.backup: Path | None = None
         self.current = ""
+        self.defined: set[str] = set()  # 升級前的 Compose 檔有哪些服務
         self.volumes: dict[str, str] = {}
         self._log: list[str] = []
 
@@ -110,12 +111,12 @@ class Upgrade:
 
     def _recover(self, error: BaseException) -> OperationError:
         """部署檔還沒動過就恢復服務，動過就提供退回命令；回傳要給使用者看的失敗。"""
-        with suppress(ValueError):  # 不在主執行緒時不能設定
-            signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        if isinstance(error, OperationError):
+        ignore_termination()
+        if isinstance(error, (OperationError, Interrupted)):
             message, detail = error.message, error.detail
         else:
-            message, detail = "發生沒有預期的錯誤。", "".join(traceback.format_exception(error))[-2000:]
+            message, detail = "發生沒有預期的錯誤。", "".join(traceback.format_exception(error))
+        detail = self.redact.tail(detail)
 
         if self.installing and self._files_changed():
             message += f"沒有自動退回，資料也沒有被覆寫。要退回 {self.current}，請在終端機執行畫面上的命令。"
@@ -125,7 +126,7 @@ class Upgrade:
                 message += f"沒有升級，{self._resume()}"
             self.progress.update(restore="")
         self.log(f"失敗：{message}\n{detail}")
-        return OperationError(message, self.redact(detail))
+        return OperationError(message, detail)
 
     def _files_changed(self) -> bool:
         try:
@@ -157,6 +158,7 @@ class Upgrade:
         self.deployment.check()
         config = self.deployment.config()
         self.current = image_version(config) or ""
+        self.defined = set(config["services"])
         if not self.current:
             raise OperationError("看不出目前安裝的版本，不能用這個程式升級。")
         if releases.version_key(self.target) <= releases.version_key(self.current):
@@ -321,7 +323,7 @@ class Upgrade:
             output.flush()
             os.fsync(output.fileno())
         if done.returncode != 0:
-            raise OperationError(f"備份 {filename} 失敗。", done.stderr.decode(errors="replace")[-2000:])
+            raise OperationError(f"備份 {filename} 失敗。", done.stderr.decode(errors="replace"))
         self.log(f"已備份 {filename}（{path.stat().st_size} bytes）")
 
     def _verify_backup(self) -> None:
@@ -365,9 +367,8 @@ class Upgrade:
     def _restore_script(self, names: list[str]) -> str:
         """退回腳本。重複執行、上次中斷在一半、目前的部署檔已經壞掉，都要能用。"""
         q = shlex.quote
-        defined = self.deployment.config()["services"]
-        services = " ".join(q(box.service) for box in self.was_running if box.service in defined)
-        others = " ".join(q(box.id) for box in self.was_running if box.service not in defined)
+        services = " ".join(q(box.service) for box in self.was_running if box.service in self.defined)
+        others = " ".join(q(box.id) for box in self.was_running if box.service not in self.defined)
         start = f"docker compose --profile '*' up -d --force-recreate {services}" if services else ""
         volumes = "\n".join(f"restore_volume {key} {q(name)}" for key, name in self.volumes.items())
         return f"""#!/usr/bin/env bash
@@ -388,6 +389,11 @@ fail() {{
   exit 1
 }}
 
+# 暫存裡有 .env 與整份 data/，上次被強制終止時留下的也要清掉
+cleanup() {{
+  rm -rf "$DEPLOY"/.telenexus-restore.* || echo "有舊檔案刪不掉，可以稍後自行刪除：$DEPLOY/.telenexus-restore.*" >&2
+}}
+
 restore_volume() {{
   echo "還原 $1"
   docker run --rm -i --network none --user 0:0 -v "$2:/to" --entrypoint sh "$IMAGE" \\
@@ -396,7 +402,7 @@ restore_volume() {{
 
 mkdir -p "$(dirname "$LOCK")"
 exec 9> "$LOCK"
-flock -n 9 || fail "另一個操作正在進行，請等它完成。"
+flock -w 2 9 || fail "另一個操作正在進行，請等它完成。"
 
 # 先做完所有可能失敗的準備，這之前沒有更動任何東西
 for file in files {" ".join(self.volumes)}; do
@@ -404,8 +410,9 @@ for file in files {" ".join(self.volumes)}; do
 done
 docker image inspect "$IMAGE" > /dev/null 2>&1 || docker pull "$IMAGE"
 cd "$DEPLOY"
-STAGE="$(mktemp -d "$DEPLOY/.restore.XXXXXX")"
-trap 'rm -rf "$STAGE"' EXIT
+cleanup
+trap cleanup EXIT
+STAGE="$(mktemp -d "$DEPLOY/.telenexus-restore.XXXXXX")"
 tar -xzf "$BACKUP/files.tar.gz" --no-same-owner -C "$STAGE"
 
 # 依專案標籤找容器：目前的 docker-compose.yml 可能不完整，不能靠它停止服務
@@ -428,8 +435,9 @@ if [ -e data ]; then
   mv data "$KEPT"
 fi
 for name in {" ".join(map(q, names))}; do
-  rm -rf "${{DEPLOY:?}}/$name"
-  mv "$STAGE/$name" "$DEPLOY/$name"
+  # 只改名、最後才刪：裡面有刪不掉的檔案時也不會停在一半
+  if [ -e "$name" ] || [ -L "$name" ]; then mv -T "$name" "$STAGE.$name"; fi
+  mv -T "$STAGE/$name" "$name"
 done
 {volumes}
 
@@ -473,7 +481,7 @@ echo "✓ 已退回 {self.current}。${{KEPT:+升級後的 data/ 保留在 $KEPT
             problem = f"安裝程式超過 {INSTALL_TIMEOUT / 60:.0f} 分鐘沒有完成，已經停止它。"
         self.log(output)
         if process.returncode != 0:
-            raise OperationError(problem, output[-2000:])
+            raise OperationError(problem, output)
 
     # --- 6 確認 -----------------------------------------------------------
 
@@ -484,8 +492,8 @@ echo "✓ 已退回 {self.current}。${{KEPT:+升級後的 data/ 保留在 $KEPT
         extra = [box.service for box in self.was_running if box.service in defined and box.service not in services]
         if extra:  # 選用服務不會跟著 install.sh 重建，原本有開的要一起換到新版
             self.deployment.compose("up", "-d", "--no-deps", *extra, timeout=600)
-        # Compose 檔裡已經沒有的服務不會重建，原本在執行的話要恢復
-        self.deployment.resume([box for box in self.was_running if box.service not in defined])
+        # 升級前就不在 Compose 檔裡的服務和這次升級無關，恢復原狀；新版才拿掉的不恢復，舊版容器不能和新版一起執行
+        self.deployment.resume([box for box in self.was_running if box.service not in {*defined, *self.defined}])
         problems = self.deployment.wait_ready([*services, *extra], HEALTH_TIMEOUT, version=self.target)
         if problems:
             logs = self.deployment.recent_logs([*services, *extra])
