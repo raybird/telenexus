@@ -34,6 +34,7 @@
 - [Issue 0034：Web Console 改版與預設只開放本機](./issues/issue-0034/README.md)
 - [Issue 0035：Linux 桌面控制程式](./issues/issue-0035/README.md)
 - [Issue 0036：桌面控制程式的一行指令安裝與自我更新](./issues/issue-0036/README.md)
+- [Issue 0037：桌面控制程式專業化外觀](./issues/issue-0037/README.md)
 
 ### 我想看網頁工具替換方案
 
