@@ -1,11 +1,11 @@
 {
   "files": {
-    "docs/AGENTS.md": "e17bbddcfa3995cee7bca480c25190d31ddb25b60a098353e9be8b9b91e4458c",
-    "docs/agents/acceptance.md": "206bb5ccee5e9dff49ab70c3a75474c5e6aaf58c3d3450556e299165caae9f9f",
+    "docs/AGENTS.md": "fe6a3ab90cf08e544f595598a494992376f9ad4de58258ab5b28c3b93732b6d7",
+    "docs/agents/acceptance.md": "d079ff76311b51eb4ca6e84bae7dcd464d21f0028eb2baccb61d9c07559fdef6",
     "docs/agents/document-types.md": "77e03e99a43eb84a140a7ac045bd049ca9355bdf767f986267d85859634be677",
     "docs/agents/issue-checklist.md": "944c67a6f2e660dcd2d113240b0f3cccd65008b2ecf2e01c014b5102ec32f51f",
     "docs/agents/readme-templates.md": "c6a652e3d6d882a37c2472cc5ad1ec4f1dfa05cb98b0843c649533037cd1735f",
-    "docs/agents/review-evidence.md": "6dc77aacaca00aa7d2bd6b1231c032b1c5f0052e78796a13c2dba00ba7bb5cd1",
+    "docs/agents/review-evidence.md": "93c0ac4ed2e535d66902954fb391ffbbdb31dc52d94b4ee05488ef5ad46a334c",
     "docs/agents/verification.md": "c2e2aa5c5cc36d5cf084f403e54768387a8eb5f4a3b20ab13e5c956540f1865b"
   },
   "format": 1
