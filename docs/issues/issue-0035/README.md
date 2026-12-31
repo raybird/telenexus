@@ -10,11 +10,11 @@ GitHub：https://github.com/raybird/telenexus/issues/35
 
 ## 現況
 
-**現行 review**: [review-11e7b50.md](./review-11e7b50.md)
+**現行 review**: [review-7f8a642.md](./review-7f8a642.md)
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
-| GitHub issue #35 | `gh issue view 35 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-30 |
+| GitHub issue #35 | `gh issue view 35 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-31 |
 | 相依的 GitHub issue #34 | `gh issue view 34 --repo raybird/telenexus --json state -q .state` | CLOSED | 2026-12-30 |
 
 ## 文件清單
@@ -146,9 +146,11 @@ Feature: 在 Linux 桌面啟停、升級並開啟 TeleNexus
 | 2026-12-30 | 第一次審查退回（M1～M3），連同 S1～S8 修正，待覆審 |
 | 2026-12-30 | 增量覆審 PASS，R1、R2 待使用者決定 |
 | 2026-12-31 | 使用者回覆「好，修好後覆審通過就合併到 main 並推送」；R1、R2 與其他建議已修正，待覆審 |
+| 2026-12-31 | 增量覆審 review-7f8a642 判 PASS，沒有新的建議，計畫步驟 6 完成 |
+| 2026-12-31 | 依使用者決定以 fast-forward 併入 main 並推送；發版、升級正式部署與關閉 #35 另行決定 |
 
 ---
 **建立日期**: 2026-12-30  
 **分級**: Medium  
 **風險**: High  
-**狀態**: 審查中
+**狀態**: 已完成
