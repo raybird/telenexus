@@ -32,7 +32,7 @@ GitHub：[#32](https://github.com/raybird/telenexus/issues/32)
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
-| GitHub issue #32 | `gh issue view 32 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-02 |
+| GitHub issue #32 | `gh issue view 32 --repo raybird/telenexus --json state -q .state` | CLOSED | 2026-12-31 |
 | Crape-Myrtle 上游版本 | `git -C ~/Documents/RCodes/Crape-Myrtle describe --tags` | v4.1.0，工作目錄乾淨 | 2026-12-02 |
 | ts-cli-skill 上游版本 | `git ls-remote https://github.com/raybird/ts-cli-skill HEAD` | 52d1886 | 2026-12-02 |
 
@@ -244,6 +244,8 @@ Feature: 內建技能以 symlink 接上 /app/skills，部署端不留過期副�
 | 2026-12-02 | 增量覆審 review-dac5f64 判 PASS |
 | 2026-12-02 | 使用者對 review-dac5f64 的 N-a、N-b 選修正（TBD-15、TBD-16），第二次增量覆審 review-4e2cc5a 判 PASS |
 | 2026-12-02 | 以 fast-forward 併入 main（8e4659d），尚未推送；發版與升級正式部署另行決定 |
+| 2026-12-02 | 推送並發布 v2.42.0，升級正式部署 |
+| 2026-12-31 | 對照七項範圍查證 main 與正式部署都已完成，使用者決定關閉 GitHub #32 |
 
 ---
 **建立日期**: 2026-12-02  
