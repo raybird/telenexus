@@ -86,7 +86,11 @@ class DesktopCase(unittest.TestCase):
                 for name in SERVICES
             },
         )  # fmt: skip
-        env = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.root), "XDG_STATE_HOME": str(self.root / "state")}
+        env = {
+            "PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.root), "XDG_STATE_HOME": str(self.root / "state"),
+            # 執行者自己設定的位置也要換掉，否則會寫進已安裝的桌面程式
+            "XDG_CONFIG_HOME": str(self.root / ".config"), "XDG_DATA_HOME": str(self.root / ".local/share"),
+        }  # fmt: skip
         self.patch(mock.patch.dict(os.environ, env))
         self.patch(mock.patch.object(deployment, "POLL_SECONDS", 0.01))
         for name, value in {"HEALTH_TIMEOUT": 0.05, "RESUME_TIMEOUT": 0.05, "IDLE_TIMEOUT": 30.0, "IDLE_POLL": 0.01}.items():

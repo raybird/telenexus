@@ -271,7 +271,9 @@ class Deployment:
         """服務實際拿到的密碼，包含寫在 Compose 檔而不在 .env 的。"""
         found = set()
         for service in self.config()["services"].values():
-            found |= secret_values(service.get("environment") or {})
+            environment = service.get("environment") or {}
+            # Compose 輸出設定時把 $ 寫成 $$，服務拿到的是 $
+            found |= secret_values({key: value.replace("$$", "$") if isinstance(value, str) else value for key, value in environment.items()})
         return found
 
     def console_url(self) -> str:

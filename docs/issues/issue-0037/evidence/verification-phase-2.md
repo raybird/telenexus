@@ -6,9 +6,9 @@
 
 | 檢查 | 結果 |
 |---|---|
-| `npm test` | 1084 項全過（桌面程式的 Python 測試組合併計算，其中 `test_control` 41 項） |
+| `npm test` | 1084 項全過（桌面程式的 Python 測試組合併計算，其中 `test_control` 47 項） |
 | `npx tsc --noEmit`、`npm run lint`、`npm run test:installer` | 通過 |
-| `test_window.py` | 63 項全過（第一階段 51、新增 12），分組同時執行 |
+| `test_window.py` | 67 項全過（第一階段 51、新增 16），分組同時執行 |
 | 由 v2.48.0 的 `installer.py` 更新到新版（暫時的家目錄） | 裝上的檔案與來源完全相同；管理的部署保留。之後選深色，再以一行指令的流程重新安裝，部署與外觀都保留 |
 | 以 `read_logs()` 讀一個執行中的真實部署（唯讀，只統計不輸出內容） | 0.23 秒，四個服務共 60 行；設定裡的密碼沒有出現在結果，也沒有誤遮一般文字 |
 
@@ -16,9 +16,9 @@
 
 | Scenario | 測試 |
 |---|---|
-| SCN-007 | `test_window.py`：`test_logs_by_service_reload_and_copy`、`test_logs_of_stopped_missing_and_unreadable_services`、`test_late_logs_do_not_replace_the_chosen_service`、`test_chosen_service_stays_while_it_exists`；`test_control.py`：`LogsTest` 6 項（含停止中、超過 500 行、過長的行）、`RedactorTest` |
-| SCN-008 | `test_window.py`：`test_appearance_applies_now_and_next_time`、`test_manage_another_deployment`、`test_wrong_folder_keeps_the_current_deployment`、`test_deployment_cannot_change_during_an_operation`、`test_missing_deployment_can_be_chosen_from_the_window`、`test_version_and_project_address`；`test_control.py`：`ConfigTest` |
-| SCN-001、006 | 最小寬度、放大文字與鍵盤的測試加入兩個新頁面 |
+| SCN-007 | `test_window.py`：`test_logs_by_service_reload_and_copy`、`test_logs_of_stopped_missing_and_unreadable_services`、`test_late_logs_do_not_replace_the_chosen_service`、`test_chosen_service_stays_while_it_exists`、`test_newest_logs_are_in_view`、`test_changing_service_hides_the_previous_logs`；`test_control.py`：`LogsTest` 9 項（含停止中、超過 500 行、過長的行、讀到一半失敗）、`RedactorTest` |
+| SCN-008 | `test_window.py`：`test_appearance_applies_now_and_next_time`、`test_manage_another_deployment`、`test_wrong_folder_keeps_the_current_deployment`、`test_deployment_cannot_change_during_an_operation`、`test_missing_deployment_can_be_chosen_from_the_window`、`test_version_and_project_address`、`test_closed_window_ignores_late_answers`；`test_control.py`：`ConfigTest` |
+| SCN-001、006 | 最小寬度、放大文字與鍵盤的測試加入兩個新頁面；`test_reload_keeps_the_keyboard_focus` |
 
 畫面：[執行紀錄](./logs-light.webp)、[設定（深色）](./settings-dark.webp)
 
@@ -34,15 +34,18 @@
 
 在複本裡故意改壞 23 處，全部有測試失敗：不遮蔽、先遮蔽再拿掉顏色碼、不看 Compose 裡的密碼、不讀 stderr、不依時間排序、不限行數、一個服務讀不到就全部失敗、設定互相蓋掉、採用看不懂的外觀、清單沒權限當成不完整、採用晚到的紀錄、同一頁重複讀取、讀取失敗仍留著舊紀錄、服務增減時換掉選擇、換步驟不重查、查詢中換步驟不補查、不保留外觀、開啟時不套用外觀、不檢查資料夾、操作中可以更改部署、更改按鈕不停用、舊視窗不關閉、恢復自動字型模式。
 
+第一輪審查（[review-d8e8b57.md](../review-d8e8b57.md)）的 2 項 MUST FIX、4 項 SHOULD FIX 與 5 項 NICE TO HAVE 都已處理。針對這些修正再改壞 17 處，全部有測試失敗，沒改壞的對照組通過：不還原 `$$`、網址裡的 Telegram token、錯誤內容不遮蔽、不延後捲動、不捲動、遮蔽跨行、讀取時停用按鈕、換服務留著舊紀錄、網址開頭不限長度、分隔符號可有可無、讀不到設定檔仍寫入外觀、多行密碼不拆開、關閉後仍處理結果、總覽與紀錄頁用舊的說明、沒有結尾的控制碼吃掉整行、測試碰到執行者的設定。
+
 ## 測試過程發現並修正的問題
 
 - 紀錄沒有使用等寬字型：建立元件時指定的樣式蓋掉了它。
 - 鍵盤焦點移到側欄時會重複選取同一頁，因此多讀一次紀錄。
+- 一般關閉視窗後，晚回來的查詢結果仍會讓舊視窗再查一次，測試因此偶爾在收尾時出錯。改成關閉後就不處理；相關的 4 項測試以 6 份同時、各 3 次重複，都通過。
 - 「專案網址」的圖示不在標準圖示集，改用標準圖示。
 
 ## 限制
 
-- 選擇資料夾的系統視窗用替身測試，沒有實際點過。
-- 沒有固定格式、名稱也看不出來的密碼不會被遮蔽；聊天編號與訊息片段也不會。頁面會提醒分享前先確認。
+- 選擇資料夾的測試用替身；審查者以 GTK 內建的視窗實際選過一次，系統 portal 的視窗沒有測過。
+- 認不出來的密碼見 [安全說明](../../../runtime-boundary-and-security.md#桌面控制程式issue-0035)；聊天編號與訊息片段不會遮蔽。頁面會提醒分享前先確認。
 - 升級會重建容器，重建之前的紀錄由 Docker 刪除，看不到。
 - 更新到正式發布的版本，要等發版後才能在正式安裝上實測。

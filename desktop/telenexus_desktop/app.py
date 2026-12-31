@@ -453,7 +453,7 @@ class Window(Adw.ApplicationWindow):
         Gtk.UriLauncher(uri=url).launch(self, None, None)
 
     def in_background(self, work, done) -> None:
-        """視窗已經換成管理另一個部署時，不再處理回來的結果。"""
+        """視窗關閉後，或已經換成管理另一個部署時，不再處理回來的結果。"""
         in_background(work, lambda result, error: None if self.closed else done(result, error))
 
     def on_console(self, _button) -> None:
@@ -577,8 +577,8 @@ class Window(Adw.ApplicationWindow):
     def _on_close(self, _window) -> bool:
         data = self.shown_operation
         if not (data and data["status"] == "running" and data["operation"] == "upgrade"):
-            self._stop_timers()
-            return False
+            self.close_for_good()
+            return True
         dialog = Adw.AlertDialog(
             heading="升級還在進行",
             body="關閉視窗後，升級會在背景繼續做完，不會停在一半。重新開啟就能看到進度與結果。請不要關機或登出。",
@@ -589,8 +589,7 @@ class Window(Adw.ApplicationWindow):
 
         def answered(_dialog, response: str) -> None:
             if response == "close":
-                self._stop_timers()
-                self.destroy()
+                self.close_for_good()
 
         dialog.connect("response", answered)
         dialog.present(self)
@@ -602,6 +601,7 @@ class Window(Adw.ApplicationWindow):
         self.timers = []
 
     def close_for_good(self) -> None:
+        """不經過確認直接關閉，也不再處理還沒回來的查詢。"""
         self.closed = True
         self._stop_timers()
         self.destroy()

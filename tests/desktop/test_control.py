@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from support import NEW, OLD, ROOT, SERVICES, TOKEN, DesktopCase, compose_text
-from telenexus_desktop import config, progress, releases, worker
+from telenexus_desktop import config, installer, progress, releases, worker
 from telenexus_desktop.backups import list_backups
 from telenexus_desktop.deployment import Deployment, Problem
 from telenexus_desktop.logs import LINE_LIMIT, TAIL, read_logs
@@ -279,6 +279,9 @@ class OverviewDataTest(DesktopCase):
             self.assertTrue(before <= step["started"] <= step["finished"] <= time.time(), step)
 
 
+STAMP = "2026-01-01T00:00:00.000000000Z"
+
+
 class LogsTest(DesktopCase):
     """issue 0037 SCN-007。"""
 
@@ -307,6 +310,26 @@ class LogsTest(DesktopCase):
         shown = "".join(self.texts("telenexus"))
         self.assertNotIn(TOKEN[:6], shown)
         self.assertNotIn("\x1b", shown)
+
+    def test_dollar_signs_in_compose_secrets(self):
+        self.set_state(environment={"EXTRA_SECRET": "pa$$word-12", "PEM_KEY": "第一段密碼\n第二段密碼"})  # compose config 把 $ 寫成 $$
+        self.set_state(logs={"telenexus": [["stdout", f"{STAMP} {text}"] for text in ("a pa$word-12 b", "第二段密碼")]})
+        self.assertEqual(self.texts("telenexus"), ["a *** b", "***"])
+
+    def test_error_in_the_middle_is_redacted_too(self):
+        self.set_state(environment={"EXTRA_SECRET": "only-in-compose"}, logs_break=["telenexus"])
+        self.set_state(logs={"telenexus": [["stdout", f"{STAMP} only-in-\x1b[1mcompose"]]})
+        with self.assertRaises(OperationError) as caught:
+            read_logs(self.deployment, "telenexus")
+        self.assertIn("***\nError grabbing logs", caught.exception.detail)
+        self.assertNotIn("compose", caught.exception.detail)
+
+    def test_every_line_keeps_its_own_time(self):
+        lines = ["Missing api_key:", "第二", "少了 Bearer", "第四", "\x1b]0;沒有結尾的標題", "第六"]
+        self.set_state(logs={"telenexus": [["stdout", f"2026-01-01T00:00:0{n}.000000000Z {text}"] for n, text in enumerate(lines)]})
+        logs = read_logs(self.deployment, "telenexus").lines
+        self.assertEqual([line.stamp[17:19] for line in logs], ["00", "01", "02", "03", "04", "05"])
+        self.assertEqual([line.text for line in logs], [*lines[:4], "0;沒有結尾的標題", "第六"])
 
     def test_control_characters_long_lines_and_blank_lines(self):
         stamp = "2026-01-01T00:00:00.000000000Z"
@@ -341,11 +364,27 @@ class ConfigTest(DesktopCase):
 
     def test_settings_do_not_replace_each_other(self):
         self.assertEqual((config.load_deployment(), config.load_appearance()), (None, "system"))
-        config.save(appearance="dark")
+        config.save_appearance("dark")
         config.save_deployment(self.path)
         self.assertEqual((config.load_deployment(), config.load_appearance()), (self.path.resolve(), "dark"))
-        config.save(appearance="light")
+        config.save_appearance("light")
         self.assertEqual((config.load_deployment(), config.load_appearance()), (self.path.resolve(), "light"))
+
+    def test_unreadable_file_is_not_emptied(self):
+        config.save_deployment(self.path)
+        file = config.config_path()
+        file.chmod(0)
+        with self.assertRaises(OSError):
+            config.save_appearance("dark")
+        file.chmod(0o600)
+        self.assertEqual(config.load_deployment(), self.path.resolve())
+        file.chmod(0)
+        config.save_deployment(self.root)  # 安裝與更改部署仍要能完成
+        self.assertEqual(config.load_deployment(), self.root.resolve())
+
+    def test_the_real_settings_are_out_of_reach(self):
+        for directory in (config.config_path(), installer.app_dir(), progress.state_root()):
+            self.assertTrue(directory.is_relative_to(self.root), directory)
 
     def test_older_and_broken_files(self):
         config.save_deployment(self.path)
@@ -450,13 +489,33 @@ class RedactorTest(DesktopCase):
             f"password={key}, next": "password=***, next",
             f"GET https://me:{key}@host/path": "GET https://me:***@host/path",
             f"eyJhbGciOiJI.{key}.{key}": "***",
+            "https://api.telegram.org/bot987654321:" + "b" * 35 + "/getMe": "https://api.telegram.org/bot***/getMe",
+            '{\\"apiKey\\":\\"' + key + '\\",\\"model\\":\\"a/b\\"}': '{\\"apiKey\\":\\"***\\",\\"model\\":\\"a/b\\"}',
+            "DB_PASS=correct-horse ok": "DB_PASS=*** ok",
+            "credentials: correct-horse": "credentials: ***",
+            f"x-tunnel-key: {key}": "x-tunnel-key: ***",
+            f"Authorization: Token {key}": "Authorization: Token ***",
+            f"authorization: {key}": "authorization: ***",
+            f"GET /models?key={key}&page=2": "GET /models?key=***&page=2",
+            "password=ab,cdefghijk": "password=***",
+            'password: "it is, a secret" 之後': 'password: "***" 之後',
+            f"gsk_{key} xai-{key} hf_{key} AKIAABCDEFGHIJKLMNOP": "*** *** *** ***",
         }.items():
             self.assertEqual(redact(text), expected)
         for text in (
             "tokens: 128000 input", "maxTokens=4096", "token: 12", "[Telegram] editMessage chat=1 succeeded (430ms)",
             "http://127.0.0.1:3030/path", "nvidia/z-ai/glm-5.3-flash", "basic usage", "2026-01-01T00:00:00Z task-runner-service started",
+            "skill-builtin-links-check", "ghost-writer-service-started", "basic authentication", "token=undefined", "api_key: null, next",
+            "compass: north-east", "Missing api_key:\n2026-01-01T00:00:00Z",
         ):  # fmt: skip
             self.assertEqual(redact(text), text)
+
+    def test_long_lines_do_not_stall(self):
+        redact = Redactor(self.path / ".env")
+        for text in ("a." * 40000, "a-b." * 20000, "eyJ" * 20000, "token=" * 12000, "://" * 20000, "sk-" * 20000, "x" * 80000, "token:" + "," * 60000):
+            before = time.perf_counter()
+            redact(text)
+            self.assertLess(time.perf_counter() - before, 0.5, text[:10])
 
     def test_values_that_are_not_secrets_stay(self):
         (self.path / ".env").write_text("AUTH_ENABLED=true\nKEY=abc\n")

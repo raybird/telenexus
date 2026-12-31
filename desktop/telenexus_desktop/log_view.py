@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from .deployment import Deployment, Status
+from .deployment import Deployment, Problem, Status
 from .logs import TAIL, Logs, read_logs
+from .settings import HINTS
 from .shell import OperationError
 from .widgets import HORIZONTAL, VERTICAL, box, button, label
 
-from gi.repository import Adw, Gtk  # isort: skip
+from gi.repository import Adw, GLib, Gtk  # isort: skip
 
 ALL = "全部服務"
 
@@ -24,7 +25,7 @@ class LogView(Adw.Bin):
         self.service.set_hexpand(True)
         self.service.set_halign(Gtk.Align.START)
         self.service.update_property([Gtk.AccessibleProperty.LABEL], ["要查看的服務"])
-        self.service.connect("notify::selected", lambda *_: self.updating or self.load())
+        self.service.connect("notify::selected", lambda *_: self.updating or self._change())
         self.reload = button("重新讀取", lambda _b: self.load())
         self.copy = button("複製", self._copy)
         self.tools = box(HORIZONTAL, self.service, box(HORIZONTAL, self.reload, self.copy, spacing=8), spacing=8)
@@ -60,21 +61,24 @@ class LogView(Adw.Bin):
         self.service.set_selected(names.index(before) if before in names else 0)
         self.updating = False
         if self.selected != before:
-            self.load()
+            self._change()
+
+    def _change(self) -> None:
+        self._show("讀取中", "")  # 不留著上一個服務的紀錄，免得看錯或複製錯
+        self.load()
 
     def load(self) -> None:
         self.request += 1
         request, service = self.request, self.selected
-        self.reload.set_sensitive(False)
-        self.reload.set_label("讀取中")
+        self.reload.set_label("讀取中")  # 不停用：停用會讓鍵盤焦點消失，重複按也只採用最後一次
 
         def done(logs: Logs | None, error: OperationError | None) -> None:
             if request != self.request:
                 return
-            self.reload.set_sensitive(True)
             self.reload.set_label("重新讀取")
             if error:
-                parts = (error.message, getattr(error, "hint", ""), self.window.redacted(error.detail))
+                hint = (HINTS.get(error.kind) or error.hint) if isinstance(error, Problem) else ""
+                parts = (error.message, hint, self.window.redacted(error.detail))
                 self._show("\n\n".join(part for part in parts if part), "")
                 return
             missing = f"讀不到這些服務的紀錄：{'、'.join(logs.unreadable)}。" if logs.unreadable else ""
@@ -91,7 +95,11 @@ class LogView(Adw.Bin):
         buffer = self.text.get_buffer()
         buffer.set_text(text)
         buffer.place_cursor(buffer.get_end_iter())
-        self.text.scroll_to_mark(buffer.get_insert(), 0, False, 0, 0)  # 最新的在最下面
+        GLib.idle_add(self._scroll_to_newest)  # 剛顯示、還沒排版時捲動沒有作用
+
+    def _scroll_to_newest(self) -> bool:
+        self.text.scroll_to_mark(self.text.get_buffer().get_insert(), 0, True, 0, 1)
+        return GLib.SOURCE_REMOVE
 
     def _copy(self, _button) -> None:
         buffer = self.text.get_buffer()

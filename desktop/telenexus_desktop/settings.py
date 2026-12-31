@@ -45,7 +45,7 @@ class Settings(Adw.Bin):
         name = list(APPEARANCES)[self.appearance.get_selected()]
         theme.set_appearance(name)
         try:
-            config.save(appearance=name)
+            config.save_appearance(name)
         except OSError as error:
             self.window.toast(f"已套用，但無法保留到下次開啟：{error.strerror}")
 

@@ -74,17 +74,20 @@ def run(args: list[str], *, cwd: Path | None = None, timeout: float = 60, merge_
 DETAIL_LIMIT = 4000
 _SECRET_KEY = re.compile(r"TOKEN|SECRET|PASS|KEY|CREDENTIAL|AUTH", re.IGNORECASE)
 _NOT_SECRET = {"true", "false", "none", "null"}  # 例如 AUTH_ENABLED=true；換掉會讓整份文字看不懂
-# 不在設定裡、但看得出來是密碼的內容，例如模型供應商的金鑰。取代時保留前面的說明，才知道遮掉的是什麼
+# 不在設定裡、但看得出來是密碼的內容，例如模型供應商的金鑰。取代時保留前面的說明，才知道遮掉的是什麼。
+# 每個樣式都只看同一行；開頭限制長度，避免很長的行要比對很久而讓視窗停住
+_NAME = r"(?:token|secret|passw(?:or)?d|(?<![a-z])pass|credentials?|(?:api|access|private)key|[_?&-]key)"
+_IS = r"""\\*["']?[ \t]*[=:][ \t]*"""
 _PATTERNS = (
-    re.compile(r"()\b\d{6,}:[A-Za-z0-9_-]{30,}"),  # Telegram token
-    re.compile(r"()\b(?:sk|pk|nvapi|gh[a-z]|github_pat|glpat|xox[a-z]|AIza)[-_]?[A-Za-z0-9_-]{16,}"),
+    re.compile(r"()(?<!\d)\d{6,}:[A-Za-z0-9_-]{30,}"),  # Telegram token；網址裡前面會接著 bot
+    re.compile(r"()(?<![A-Za-z0-9])(?:sk|pk|rk|gsk|xai|nvapi|hf|gh[oprsu]|github_pat|glpat|xox[a-z])[-_][A-Za-z0-9_-]{16,}"),
+    re.compile(r"()(?<![A-Za-z0-9])(?:AIza[A-Za-z0-9_-]{16,}|A[KS]IA[A-Z0-9]{16})"),
     re.compile(r"()\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"),  # JWT
-    re.compile(r"(\b(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE),
-    re.compile(r"(\b[a-z][a-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+(?=@)", re.IGNORECASE),  # 網址裡的帳號密碼
-    re.compile(
-        r"""((?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|authorization)["']?\s*[=:]\s*["']?)"""
-        r"""(?!(?:bearer|basic)\b)[^\s"',;&]{6,}""", re.IGNORECASE,
-    ),
+    re.compile(rf"""(authorization{_IS}\\*["']?(?:[a-z]+[ \t]+)?)[^\s"'\\,]{{6,}}""", re.IGNORECASE),
+    re.compile(r"(\b(?:bearer|basic)[ \t]+)(?=[a-z._~+/-]*[\d=])[a-z0-9._~+/=-]{8,}", re.IGNORECASE),
+    re.compile(r"(\b[a-z][a-z0-9+.-]{0,20}://[^\s/:@]*:)[^\s/@]+(?=@)", re.IGNORECASE),  # 網址裡的帳號密碼
+    re.compile(rf"""({_NAME}{_IS}\\*(["']))(?:(?!\2)[^\n\\]|\\(?!["'])){{4,}}""", re.IGNORECASE),  # 有引號：到引號為止
+    re.compile(rf"""({_NAME}{_IS})(?!(?:undefined|null|true|false|none)(?![\w-]))[^\s"'&\\]{{5,}}[^\s"'&\\,;]""", re.IGNORECASE),
 )  # fmt: skip
 
 
@@ -107,6 +110,7 @@ def parse_env_file(path: Path) -> dict[str, str]:
 def secret_values(environment: dict) -> set[str]:
     """名稱看起來是密碼的那些值。太短的不算，否則一般文字也會被換掉。"""
     found = {str(value) for key, value in environment.items() if value is not None and _SECRET_KEY.search(key)}
+    found |= {line.strip() for value in found for line in value.splitlines()}  # 紀錄是逐行顯示的
     return {value for value in found if len(value) >= 4 and value.lower() not in _NOT_SECRET}
 
 

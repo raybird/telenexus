@@ -31,7 +31,7 @@ GitHub：https://github.com/raybird/telenexus/issues/37
 - [implementation-plan.md](./implementation-plan.md)
 - 樣稿（資料是示意）：[總覽淺色](./design/b-light.webp)、[總覽深色](./design/b-dark.webp)、[升級淺色](./design/b-up-light.webp)、[升級深色](./design/b-up-dark.webp)、[服務停止](./design/b-stop-light.webp)
 - [第一階段的驗證紀錄](./evidence/verification.md)
-- [第二階段的驗證紀錄](./evidence/verification-phase-2.md)
+- [第二階段的驗證紀錄](./evidence/verification-phase-2.md)、[第一輪審查](./review-d8e8b57.md)
 
 ## 涉及檔案
 
@@ -147,7 +147,7 @@ Feature: 桌面控制程式有一致、專業的外觀，常用資訊一眼就�
 | 2026-12-31 | 建立，驗收條件待核准 |
 | 2026-12-31 | 逐題確認後核准 SCN-001～009 |
 | 2026-12-31 | 使用者同意第一階段合併並發布 v2.48.0；接著進行第二階段（SCN-007、008） |
-| 2026-12-31 | 第二階段實作完成，等待獨立審查 |
+| 2026-12-31 | 第二階段實作完成；[審查](./review-d8e8b57.md)退回，修正後等待覆審 |
 
 ---
 **建立日期**: 2026-12-31  

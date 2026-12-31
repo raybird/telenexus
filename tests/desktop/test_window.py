@@ -58,8 +58,7 @@ class WindowTest(DesktopCase):
 
     def close(self) -> None:
         for window in self.app.get_windows():
-            window._stop_timers()
-            window.destroy()
+            window.close_for_good()
         for thread in threading.enumerate():
             if thread.daemon:  # 還在執行假 docker 的查詢；等它結束才能刪掉暫存目錄
                 thread.join(10)
@@ -905,8 +904,11 @@ class LookTest(WindowTest):
         buffer = self.window.logs.text.get_buffer()
         return buffer.get_text(*buffer.get_bounds(), False)
 
+    def loaded(self) -> bool:
+        return self.window.logs.reload.get_label() == "重新讀取"
+
     def reload(self) -> None:
-        self.until(self.window.logs.reload.is_sensitive)
+        self.until(self.loaded)
         self.press("重新讀取")
 
     def pick(self, title: str) -> None:
@@ -934,6 +936,45 @@ class LookTest(WindowTest):
         self.window.get_clipboard().read_text_async(None, lambda board, result: copied.append(board.read_text_finish(result)))
         self.until(lambda: copied)
         self.assertEqual(copied[0], self.log())
+
+    def test_newest_logs_are_in_view(self):
+        self.set_state(logs={"memoria": [], "telenexus": [["stdout", f"2026-01-01T00:00:00.000000000Z 第 {n} 行"] for n in range(500)]})
+        self.open()
+
+        def at_the_end() -> bool:
+            bar = self.window.logs.scroll.get_vadjustment()
+            return bar.get_upper() > bar.get_page_size() * 2 and bar.get_value() + bar.get_page_size() > bar.get_upper() - 30
+
+        self.go("執行紀錄")
+        self.until(lambda: "第 499 行" in self.log())
+        self.until(at_the_end)
+        self.pick("長期記憶")
+        self.until(lambda: self.sees("還沒有紀錄"))
+        self.pick("主服務")
+        self.until(lambda: "第 499 行" in self.log())
+        self.until(at_the_end)
+        self.window.logs.scroll.get_vadjustment().set_value(0)
+        self.reload()
+        self.until(at_the_end)
+
+    def test_reload_keeps_the_keyboard_focus(self):
+        self.open()
+        self.go("執行紀錄")
+        self.until(self.loaded)
+        self.window.logs.reload.grab_focus()
+        self.reload()
+        self.assertIs(self.window.get_focus(), self.window.logs.reload)
+        self.until(self.loaded)
+        self.assertIs(self.window.get_focus(), self.window.logs.reload)
+
+    def test_changing_service_hides_the_previous_logs(self):
+        self.open()
+        self.go("執行紀錄")
+        self.until(lambda: "telenexus started" in self.log())
+        with mock.patch.object(self.window, "in_background"):  # 還沒讀完
+            self.pick("長期記憶")
+        self.assertEqual(self.log(), "")
+        self.assertFalse(self.window.logs.copy.is_sensitive())
 
     def test_logs_of_stopped_missing_and_unreadable_services(self):
         for name in SERVICES:
@@ -988,6 +1029,15 @@ class LookTest(WindowTest):
 
     # --- SCN-008 ----------------------------------------------------------
 
+    def test_closed_window_ignores_late_answers(self):
+        self.open()
+        done = mock.Mock()
+        self.window.in_background(lambda: time.sleep(0.2), done)
+        self.window.close()
+        self.until(lambda: not self.app.get_windows())
+        self.settle(0.5)
+        done.assert_not_called()
+
     def test_appearance_applies_now_and_next_time(self):
         self.open()
         self.go("設定")
@@ -998,13 +1048,13 @@ class LookTest(WindowTest):
         self.assertFalse(self.manager.get_dark())
         self.close()
         self.manager.set_color_scheme(Adw.ColorScheme.DEFAULT)
-        config.save(appearance="dark")
+        config.save_appearance("dark")
         with mock.patch.object(Adw.Application, "do_startup"), mock.patch.object(theme, "apply"):
             self.app.do_startup()  # 下次開啟
         self.open()
         self.assertTrue(self.manager.get_dark())
         self.assertEqual(self.window.settings.appearance.get_selected(), 2)
-        with mock.patch.object(config, "save", side_effect=OSError(28, "空間不足")):
+        with mock.patch.object(config, "save_appearance", side_effect=OSError(28, "空間不足")):
             self.window.settings.appearance.set_selected(0)
         self.assertEqual(self.manager.get_color_scheme(), Adw.ColorScheme.DEFAULT)
         self.until(lambda: self.sees("無法保留到下次開啟：空間不足"))
@@ -1016,7 +1066,8 @@ class LookTest(WindowTest):
         return other
 
     def test_manage_another_deployment(self):
-        config.save(appearance="light", deployment=str(self.path))
+        config.save_deployment(self.path)
+        config.save_appearance("light")
         other = self.other_deployment()
         self.open()
         self.go("設定")
@@ -1031,6 +1082,10 @@ class LookTest(WindowTest):
         self.assertEqual((self.window.path, self.app.path, config.load_deployment()), (other, other, other))
         self.assertEqual(config.load_appearance(), "light", "其他設定要保留")
         self.assertEqual((old.timers, len(self.app.get_windows())), ([], 1))
+        done = mock.Mock()
+        old.in_background(lambda: "晚到的結果", done)
+        self.settle(0.3)
+        done.assert_not_called()
         self.until(lambda: self.sees(f"TeleNexus {NEW}"))
         self.assertTrue(self.sees("已改成管理這個部署"))
         self.go("設定")
@@ -1078,7 +1133,12 @@ class LookTest(WindowTest):
     def test_missing_deployment_can_be_chosen_from_the_window(self):
         self.app.path = self.root / "搬走了"
         self.open()
-        self.assertTrue(self.sees("無法管理 TeleNexus") and self.sees("找不到部署目錄"))
+        for page in ("總覽", "執行紀錄"):
+            self.go(page)
+            self.until(lambda: self.sees("找不到部署目錄") and self.sees("請選擇裡面有 docker-compose.yml 的資料夾"))
+            self.assertFalse(self.sees("curl"), page)
+        self.go("總覽")
+        self.assertTrue(self.sees("無法管理 TeleNexus"))
         self.press("選擇部署資料夾")
         self.until(lambda: self.sees("管理的部署"))
         self.assertTrue(self.window.settings.change.is_sensitive())
@@ -1204,7 +1264,7 @@ class LookTest(WindowTest):
         self.open()
         for title, expected in (("總覽", {"重新啟動", "停止", "開啟主控台"}), ("更新與備份", {"檢查更新"}), ("執行紀錄", {"重新讀取", "複製"}), ("設定", {"更改"})):
             self.go(title)
-            self.until(self.window.logs.reload.is_sensitive)
+            self.until(self.loaded)
             self.window.set_focus(None)
             reached = []
             while self.window.child_focus(Gtk.DirectionType.TAB_FORWARD) and self.window.get_focus() not in reached:
