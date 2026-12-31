@@ -27,7 +27,10 @@ export function createState(config = {}) {
       return isTheme(saved) ? saved : 'system';
     },
     setTheme(theme) {
-      if (theme === this.getTheme()) return; // 只改 token 時，不把帶入的外觀存下來
+      if (theme === this.getTheme()) {
+        this.applyTheme(); // 可能是另一個分頁改的，這個分頁還沒換
+        return; // 只改 token 時，不把帶入的外觀存下來
+      }
       if (requestedTheme !== null) {
         requestedTheme = null; // 在這裡選的優先，重新整理後也一樣
         window.history.replaceState(null, '', window.location.pathname + window.location.hash);

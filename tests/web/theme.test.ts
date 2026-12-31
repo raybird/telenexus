@@ -59,6 +59,14 @@ describe('Web Console 的外觀（issue 0037）', () => {
     assert.equal(page.store.has('telenexus_theme'), false);
   });
 
+  test('另一個分頁改過外觀後，在這裡儲存也會換成同一個', () => {
+    const page = openPage('', { telenexus_theme: 'light' });
+    page.store.set('telenexus_theme', 'dark'); // 另一個分頁改的
+    assert.equal(page.shown(), 'light');
+    page.state.setTheme('dark');
+    assert.equal(page.shown(), 'dark');
+  });
+
   test('沒有帶入或看不懂時，使用原本的設定', () => {
     for (const search of ['', '?theme=', '?theme=purple', '?theme=system']) {
       assert.equal(openPage(search).shown(), undefined, search);
