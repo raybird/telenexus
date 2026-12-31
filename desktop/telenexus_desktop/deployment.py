@@ -250,7 +250,10 @@ class Deployment:
         return Work(known=None not in results or active + pending > 0, running=active, pending=pending)
 
     def model(self) -> str:
-        """實際使用的模型；和服務端的 describeAiConfigModel() 相同，override 優先。沒有設定時是空字串。"""
+        """實際使用的模型，順序和服務端的 describeAiConfigModel() 相同：override 優先。沒有設定時是空字串。
+
+        只認得寫在一行的 `model: 值`，也就是 /set_model 與範例檔的格式；標準函式庫沒有 YAML。
+        """
         for name in ("data/ai-config.override.yaml", "ai-config.yaml"):
             try:
                 text = (self.path / name).read_text(encoding="utf-8")
@@ -260,7 +263,7 @@ class Deployment:
                 raise OperationError(f"無法讀取 {name}。", str(error)) from error
             found = re.search(r"""^model:[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s#][^\n]*?))[ \t]*(?:[ \t]#.*)?$""", text, re.MULTILINE)
             model = next((value for value in found.groups() if value), "").strip() if found else ""
-            if model:
+            if model and not (found[3] and model.lower() in ("null", "~")):
                 return model
         return ""
 

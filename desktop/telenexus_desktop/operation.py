@@ -7,7 +7,8 @@ from .widgets import HORIZONTAL, VERTICAL, box, boxed_list, button, duration, ic
 from gi.repository import Adw, GLib, Gtk  # isort: skip
 
 SUFFIX = {"running": "進行中", "succeeded": "完成", "failed": "失敗", "interrupted": "中斷"}
-STEP_TEXT = {"done": "完成", "failed": "失敗", "waiting": "等待中", "running": "進行中"}
+STEP_TEXT = {"done": "完成", "failed": "失敗", "waiting": "等待中", "running": "進行中", "interrupted": "中斷"}
+_UNAFFECTED = "目前不影響服務"  # 服務可能原本就停著，所以不說「照常執行」
 # 進行到哪一步時服務是停著的
 _SERVICES = {
     "stop": "正在停止服務",
@@ -17,6 +18,9 @@ _SERVICES = {
     "start": "服務暫停中",
     "health": "服務已啟動，正在確認",
 }
+
+_STEP_STYLE = {"done": "success", "failed": "error", "interrupted": "warning"}
+_STEP_ICON = {"done": "object-select-symbolic", "failed": "dialog-error-symbolic", "interrupted": "dialog-warning-symbolic"}
 
 
 def title(data: dict) -> str:
@@ -30,9 +34,9 @@ def summary(data: dict) -> str:
     current = next((n for n, step in enumerate(steps, 1) if step["state"] in ("running", "failed")), 0)
     if data["status"] == "running":
         if data["operation"] == "update-app":
-            services = "服務照常執行"
+            services = _UNAFFECTED
         else:
-            default = "服務照常執行" if data["operation"] == "upgrade" else ""
+            default = _UNAFFECTED if data["operation"] == "upgrade" else ""
             services = _SERVICES.get(steps[current - 1]["id"], default) if current else default
         return " · ".join(part for part in (f"第 {current} 步，共 {len(steps)} 步" if current else "準備中", services) if part)
     if data["status"] == "succeeded" or not current:
@@ -99,18 +103,17 @@ class OperationView(Gtk.Box):
 
 
 def _step_row(number: int, step: dict, running: bool) -> Gtk.Widget:
-    state = step["state"]
+    state = "interrupted" if step["state"] == "running" and not running else step["state"]
     row = Adw.ActionRow(title=step["title"])
-    text = STEP_TEXT[state] if running or state in ("done", "failed") else "沒有執行"
+    text = "沒有執行" if state == "waiting" and not running else STEP_TEXT[state]
     if state in ("done", "failed") and "started" in step and "finished" in step:  # 舊版寫的進度檔沒有時間
         row.add_suffix(short_label(duration(step["finished"] - step["started"]), "muted", "small"))
-    row.add_suffix(short_label(text, "small", {"done": "success", "failed": "error"}.get(state, "muted")))
-    if state == "running" and running:
+    row.add_suffix(short_label(text, "small", _STEP_STYLE.get(state, "muted")))
+    if state == "running":
         row.add_css_class("now")
         mark = Adw.Spinner(width_request=18)
-    elif state in ("done", "failed"):
-        style, name = ("success", "object-select-symbolic") if state == "done" else ("error", "dialog-error-symbolic")
-        mark = icon(name, style)
+    elif state in _STEP_ICON:
+        mark = icon(_STEP_ICON[state], _STEP_STYLE[state])
     else:
         mark = Gtk.Label(label=str(number), css_classes=["muted", "small"], width_request=18)
     row.add_prefix(box(HORIZONTAL, mark))

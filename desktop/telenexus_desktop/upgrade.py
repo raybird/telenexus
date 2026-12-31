@@ -212,7 +212,7 @@ class Upgrade:
         absent = [image for image in images if not self._has_image(image)]
         self._check_space(absent)
         for number, image in enumerate(absent, 1):
-            self.progress.update(message=f"下載映像 {number}／{len(absent)}，可能需要幾分鐘到半小時。服務照常執行。")
+            self.progress.update(message=f"下載映像 {number}／{len(absent)}，可能需要幾分鐘到半小時。目前不影響服務。")
             self.log(f"下載 {image}")
             run(["docker", "pull", "--quiet", image], timeout=3 * 3600)
         return bundle

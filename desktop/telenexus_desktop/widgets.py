@@ -13,9 +13,9 @@ VERTICAL, HORIZONTAL = Gtk.Orientation.VERTICAL, Gtk.Orientation.HORIZONTAL
 UNKNOWN = "無法取得"
 
 
-def label(text: str = "", *classes: str, selectable: bool = False, xalign: float = 0) -> Gtk.Label:
+def label(text: str = "", *classes: str, selectable: bool = False, xalign: float = 0, **properties) -> Gtk.Label:
     return Gtk.Label(
-        label=text, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=selectable, xalign=xalign, css_classes=classes
+        label=text, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=selectable, xalign=xalign, css_classes=classes, **properties
     )
 
 

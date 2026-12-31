@@ -163,6 +163,14 @@ class Window(Adw.ApplicationWindow):
     def show_page(self, name: str) -> None:
         self.navigation.select_row(self.navigation.get_row_at_index(list(PAGES).index(name)))
         self.split.set_show_content(True)
+        page: Overview | Updates = self.pages.get_visible_child()
+        if page.get_visible_child_name() == "operation" and page.operation.done.get_visible():
+            self.focus_on(page, page.operation.done)
+
+    def focus_on(self, page: Gtk.Widget, widget: Gtk.Widget) -> None:
+        """只在那一頁正在顯示時移動焦點；焦點落在看不見的元件上，鍵盤就沒有作用了。"""
+        if self.pages.get_visible_child() is page and (self.split.get_show_content() or not self.split.get_collapsed()):
+            widget.grab_focus()
 
     def _select(self, name: str) -> None:
         self.pages.set_visible_child_name(name)
@@ -200,7 +208,10 @@ class Window(Adw.ApplicationWindow):
         status, error = snapshot.status, snapshot.error
         if error:
             if self.elsewhere and self.elsewhere["operation"] == "upgrade" and self.elsewhere["status"] == "running":
-                return  # 升級途中會換掉部署檔與容器，短暫讀不到是正常的
+                # 途中會換掉部署檔與容器，短暫讀不到是正常的：留著原本的內容
+                if not self.status:
+                    self.overview.show_loading("升級進行中，暫時讀不到服務狀態")
+                return
             self.status = None
             self.overview.show_problem(
                 "無法管理 TeleNexus" if isinstance(error, Problem) else "讀取狀態失敗",
@@ -220,16 +231,23 @@ class Window(Adw.ApplicationWindow):
             self.show_page("updates")
             self.on_check_update()
 
+    def _shows_work(self) -> bool:
+        """更新桌面程式時服務照常工作，所以只有啟停與進行中的升級不查。"""
+        if not self.status or self.status.overall == "stopped":
+            return False
+        data = self.shown_operation
+        return not data or (data is self.elsewhere and not (data["operation"] == "upgrade" and data["status"] == "running"))
+
     def _look_at_work(self) -> None:
         """只供顯示。停止或升級之前會重新查一次，不使用這個數字。"""
-        if not self.status or self.status.overall == "stopped" or self.shown_operation or self.is_suspended():
+        if not self._shows_work() or self.is_suspended():
             self.work_due = True  # 恢復之後馬上查，不等下一輪
             return
         self.work_due = False
         epoch = self.epoch
 
         def done(work: Work | None, _error: OperationError | None) -> None:
-            if epoch == self.epoch and self.status and self.status.overall != "stopped":
+            if epoch == self.epoch and self._shows_work():
                 self.overview.show_work(work)
 
         in_background(lambda: Deployment(self.path).work(), done)
@@ -301,10 +319,13 @@ class Window(Adw.ApplicationWindow):
         if self.elsewhere and self.status:
             self.overview.show_status(self.status, data)
         self._update_controls()
+        self.updates.show_elsewhere(None if self.elsewhere else data)
         if first:
             self.show_page("updates" if home is self.updates else "overview")
         if ended:
-            view.done.grab_focus()
+            self.focus_on(home, view.done)
+            self.work_due = True  # 升級期間沒有查工作數
+            self.refresh()
 
     def _mark_seen(self, data: dict) -> None:
         self._seen_file().write_text(str(data["started"]))
@@ -318,8 +339,9 @@ class Window(Adw.ApplicationWindow):
         self.epoch += 1
         self.refreshing = False
         self.work_due = True
-        self.overview.set_visible_child_name("loading")
+        self.overview.show_loading()
         self.updates.set_visible_child_name("main")
+        self.updates.show_elsewhere(None)
         self._update_controls()
         self.refresh()
 
@@ -332,7 +354,15 @@ class Window(Adw.ApplicationWindow):
 
     # --- 啟停與升級 ---------------------------------------------------------
 
+    def _occupied(self) -> bool:
+        """確認期間，另一個操作可能已經開始，或留下還沒看過的結果；不能蓋掉它。"""
+        if self.shown_operation:
+            self.toast(f"{TITLES[self.shown_operation['operation']]}還在進行，或結果還沒看過。請先查看，再試一次。")
+        return bool(self.shown_operation)
+
     def _launch(self, operation: str, target: str | None = None, interrupt: bool = False) -> None:
+        if self._occupied():
+            return
         since = time.time()
         try:
             self.launched = (launch.start_worker(self.path, operation, target, interrupt), since)
@@ -422,6 +452,8 @@ class Window(Adw.ApplicationWindow):
         in_background(releases.latest_version, done)
 
     def _update_app(self, target: str, then: releases.Update | None = None) -> None:
+        if self._occupied():
+            return
         self.pending_upgrade = then
         self._launch("update-app", target)
 
@@ -471,7 +503,7 @@ class Window(Adw.ApplicationWindow):
                 self._alert("無法檢查更新", error)
             elif not update.available:
                 self.toast(f"已經是最新版 {update.current}。")
-            else:
+            elif not self._occupied():
                 self._offer_update(update)
 
         in_background(lambda: releases.check_update(current), done)

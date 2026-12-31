@@ -6,7 +6,9 @@ from pathlib import Path
 
 from . import operation
 from .backups import Backup
-from .widgets import UNKNOWN, VERTICAL, box, boxed_list, button, file_size, icon, icon_button, moment, page, replace_rows, section
+from .widgets import (
+    HORIZONTAL, UNKNOWN, VERTICAL, box, boxed_list, button, file_size, icon, icon_button, label, moment, page, replace_rows, section,
+)  # fmt: skip
 
 from gi.repository import Adw, GLib, Gtk  # isort: skip
 
@@ -31,8 +33,19 @@ class Updates(Gtk.Stack):
 
         self.backups = boxed_list()
         about = "升級時會自動備份設定與資料。退回會還原成當時的內容，之後新增的對話、記憶與排程會消失。"
-        self.add_named(page(box(VERTICAL, section("版本", versions), section("備份", self.backups, about), spacing=24)), "main")
+        self.elsewhere = label("", hexpand=True, valign=Gtk.Align.CENTER)
+        self.follow = button("", lambda _b: window.show_page("overview"))
+        self.notice = box(HORIZONTAL, self.elsewhere, self.follow, spacing=16, css_classes=["tile"], visible=False)
+        content = box(VERTICAL, self.notice, section("版本", versions), section("備份", self.backups, about), spacing=24)
+        self.add_named(page(content), "main")
         self.add_named(page(self.operation), "operation")
+
+    def show_elsewhere(self, data: dict | None) -> None:
+        """總覽的啟停正在進行，或結果還沒看過；這段期間不能升級。"""
+        self.notice.set_visible(bool(data))
+        if data:
+            self.elsewhere.set_label(operation.title(data))
+            self.follow.set_label("查看進度" if data["status"] == "running" else "查看結果")
 
     def show_version(self, version: str | None) -> None:
         self.version.set_subtitle(version or UNKNOWN)
@@ -49,8 +62,10 @@ class Updates(Gtk.Stack):
 
     def _row(self, backup: Backup) -> Gtk.Widget:
         when = moment(backup.created)
-        about = f"{backup.from_version} 升級到 {backup.to_version} 之前 · {file_size(backup.size)}"
-        row = Adw.ActionRow(title=when, subtitle=about if backup.complete else f"{about} · 不完整，不能用來退回")
+        size = "" if backup.size is None else f" · {file_size(backup.size)}"
+        about = f"{backup.from_version} 升級到 {backup.to_version} 之前{size}"
+        trouble = "讀不到內容" if backup.size is None else "不完整"
+        row = Adw.ActionRow(title=when, subtitle=about if backup.complete else f"{about} · {trouble}，不能用來退回")
         if backup.complete:
             copy = icon_button(
                 "edit-copy-symbolic", f"複製退回 {backup.from_version} 的命令（{when} 的備份）",

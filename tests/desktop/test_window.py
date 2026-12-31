@@ -18,6 +18,7 @@ from unittest import mock
 
 from support import NEW, OLD, ROOT, SERVICES, DesktopCase
 from telenexus_desktop import installer, launch, progress, releases, worker
+from telenexus_desktop.deployment import Deployment
 from telenexus_desktop.shell import OperationError
 from telenexus_desktop.upgrade import STEPS
 
@@ -501,7 +502,7 @@ class LookTest(WindowTest):
         web = dict(re.findall(r"--([\w-]+): light-dark\((#\w+, #\w+)\)", css))
         self.assertGreater(len(web), 10)
         for name, pair in theme.PALETTE.items():
-            if name not in ("ok", "ok-soft", "warn"):  # Web Console 沒有這三種
+            if name not in ("ok", "ok-soft", "warn"):  # Web Console 沒有這幾個變數；它的綠色當文字用對比不足
                 self.assertEqual(", ".join(pair), web[name], name)
         self.assertIn(theme.PALETTE["accent"][0], theme.LOGO_FILE.read_text())
 
@@ -652,7 +653,7 @@ class LookTest(WindowTest):
             running = progress.Progress(self.path, "upgrade", STEPS, from_version=OLD, to_version=NEW)
             running.step("check")
             running.step("download")
-            self.until(lambda: self.sees("第 2 步，共 8 步 · 服務照常執行"))
+            self.until(lambda: self.sees("第 2 步，共 8 步 · 目前不影響服務"))
             self.go("總覽")
             self.assertTrue(self.sees("升級進行中") and self.sees("主服務"))
             self.assertEqual(self.stat("work")[0], "—", "不留下升級前的數字")
@@ -704,9 +705,179 @@ class LookTest(WindowTest):
         self.until(lambda: self.sees("升級完成"))
         self.assertEqual(self.texts().count("2 分 54 秒"), len(STEPS) - 1)
 
+    def test_interrupted_upgrade_shows_where_it_stopped(self):
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "upgrade", STEPS, from_version=OLD, to_version=NEW)
+            for key in ("check", "download", "idle", "stop", "backup", "verify", "install"):
+                running.step(key)
+            self.open()
+            self.until(lambda: self.sees("第 7 步，共 8 步 · 服務暫停中"))
+        self.until(lambda: self.sees("升級中斷"))  # 程序不在了，例如重新開機
+        self.assertTrue(self.sees("停在第 7 步，共 8 步：套用新版本"))
+        self.assertEqual([self.texts().count(text) for text in ("完成", "中斷", "沒有執行")], [6 + 1, 1, 1], "另一個「完成」是按鈕")
+        self.shot("24-升級中斷")
+
+    def test_upgrading_a_stopped_deployment_does_not_claim_it_is_running(self):
+        for name in SERVICES:
+            self.set_box(name, state="exited")
+        self.open()
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "upgrade", STEPS, from_version=OLD, to_version=NEW)
+            running.step("download")
+            self.until(lambda: self.sees("第 2 步，共 8 步"))
+            self.go("總覽")
+            self.assertEqual(self.texts().count("已停止"), len(SERVICES))
+            self.assertFalse(self.sees("照常執行"))
+
+    def test_work_stays_current_while_the_app_is_updated(self):
+        self.set_state(work={"telenexus": [[3, 2]], "agent-runner": [[0, 0]]})
+        self.patch(mock.patch.object(desktop, "WORK_SECONDS", 1))
+        self.open()
+        self.until(lambda: self.stat("work") == ("3", "另有 2 個排隊中"))
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "update-app", [("download", "下載")], from_version=OLD, to_version=NEW)
+            running.step("download")
+            self.until(lambda: self.operating("updates"))
+            self.set_state(work={"telenexus": [[1, 0]], "agent-runner": [[0, 0]]})
+            self.until(lambda: self.stat("work") == ("1", "沒有排隊的工作"))
+            running.finish(False, "失敗了")
+        self.until(lambda: self.sees("失敗了"))
+        self.set_state(work={"telenexus": [[0, 0]], "agent-runner": [[0, 0]]})
+        self.until(lambda: self.stat("work") == ("0", "沒有排隊的工作"))
+
+    def test_work_is_looked_up_again_when_an_upgrade_ends(self):
+        self.open()
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "upgrade", STEPS, from_version=OLD, to_version=NEW)
+            running.step("download")
+            self.until(lambda: self.stat("work") == ("—", "升級期間不查詢"))
+            self.set_state(work={"telenexus": [[1, 0]], "agent-runner": [[0, 0]]})
+            self.settle(1.5)
+            self.assertEqual(self.stat("work")[0], "—")
+            running.finish(True, "好了")
+        self.until(lambda: self.stat("work")[0] == "1")
+
+    def test_window_opened_while_the_upgrade_replaces_files(self):
+        self.set_state(fail={"config": "empty compose file"})
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "upgrade", STEPS, from_version=OLD, to_version=NEW)
+            running.step("install")
+            self.app.activate()
+            self.window = self.app.get_active_window()
+            self.until(lambda: self.operating("updates"))
+            self.go("總覽")
+            self.until(lambda: self.sees("升級進行中，暫時讀不到服務狀態"))
+            self.set_state(fail={})
+            self.until(lambda: self.sees("第 7 步，共 8 步 · 服務暫停中"))
+
+    def test_only_one_operation_at_a_time(self):
+        self.set_state(work={"telenexus": [[0, 0]], "agent-runner": [[0, 0]]})
+        answer, update = threading.Event(), releases.Update(OLD, NEW, "內容")
+        self.addCleanup(answer.set)
+        self.patch(mock.patch.object(releases, "check_update", lambda current: answer.wait(20) and update))
+        self.open()
+        self.go("更新與備份")
+        self.press("檢查更新")
+        self.go("總覽")
+        real, asked = Deployment.work, threading.Event()
+        self.addCleanup(asked.set)
+        with mock.patch.object(Deployment, "work", lambda deployment: asked.wait(20) and real(deployment)):
+            self.press("停止")
+            self.assertEqual(set(self.controls().values()), {False}, "確認期間不能再按")
+            self.set_state(fail={"stop": "壞掉了"})
+            asked.set()
+            self.until(lambda: self.sees("停止服務失敗"))
+        answer.set()  # 這時才查到新版
+        self.until(lambda: self.sees("停止服務還在進行，或結果還沒看過"))
+        self.assertIsNone(self.window.get_visible_dialog())
+        self.window._launch("upgrade", NEW)
+        self.window._update_app(NEW)
+        self.assertEqual([launched[0] for launched in self.launches], ["stop"])
+        self.assertTrue(self.sees("停止服務失敗"))
+
+    def test_late_answers_do_not_replace_newer_ones(self):
+        """操作之前就開始查的狀態與工作數，操作之後才回來。"""
+        self.open()
+        self.until(lambda: self.stat("work")[0] == "0")
+        window, before = self.window, desktop.read_snapshot(self.path)
+        release, done = threading.Event(), []
+        self.addCleanup(release.set)
+        real = desktop.in_background
+
+        def late(work, finish):
+            def wait():
+                release.wait(20)
+                return work()
+
+            real(wait, lambda *result: (finish(*result), done.append(1)))
+
+        with mock.patch.object(desktop, "in_background", late):
+            window.refreshing = False
+            window.refresh()
+            window._look_at_work()
+        for name in SERVICES:
+            self.set_box(name, state="exited")
+        self.window._leave_operation()
+        self.until(lambda: self.sees("服務已停止"))
+        self.patch(mock.patch.object(desktop, "read_snapshot", lambda _path: before))
+        with mock.patch.object(window, "refresh"), mock.patch.object(window, "_look_at_work"):
+            release.set()
+            self.until(lambda: len(done) == 2)
+            self.assertTrue(self.sees("服務已停止"))
+            self.assertEqual(self.stat("work")[0], "—")
+
     # --- SCN-006 ----------------------------------------------------------
 
+    def assert_keyboard_works(self):
+        focus = self.window.get_focus()
+        self.assertTrue(focus is None or focus.get_mapped(), f"焦點在看不見的 {focus and self.describe(focus)}")
+        self.assertTrue(self.window.child_focus(Gtk.DirectionType.TAB_FORWARD))
+        self.assertTrue(self.window.get_focus().get_mapped())
+
+    def test_focus_stays_on_the_page_in_view(self):
+        self.open()
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "upgrade", STEPS, from_version=OLD, to_version=NEW)
+            running.step("download")
+            self.until(lambda: self.operating("updates"))
+            self.go("總覽")
+            self.window.overview.follow.grab_focus()
+            running.finish(False, "失敗的原因")
+        self.until(lambda: self.sees("查看結果"))
+        self.assertEqual(self.window.get_focus(), self.window.overview.follow)
+        self.assert_keyboard_works()
+        self.press("查看結果")
+        self.until(lambda: self.sees("失敗的原因"))
+        self.assertEqual(self.window.get_focus(), self.window.updates.operation.done)
+        self.press("完成")
+        self.until(lambda: self.window.updates.check.is_sensitive())
+        self.window.updates.check.grab_focus()
+        self.set_state(fail={"version": "Cannot connect to the Docker daemon"})
+        self.until(lambda: self.window.overview.get_visible_child_name() == "problem")
+        self.assert_keyboard_works()
+
+    def test_failed_stop_is_mentioned_on_the_updates_page(self):
+        self.open()
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "stop", [("stop", "停止服務")])
+            running.step("stop")
+            self.until(lambda: self.operating("overview"))
+            self.go("更新與備份")
+            self.assertTrue(self.sees("停止服務進行中") and self.sees("查看進度"))
+            running.finish(False, "停不下來")
+        self.until(lambda: self.sees("停止服務失敗"))
+        self.shot("25-另一頁的結果")
+        self.assert_keyboard_works()
+        self.press("查看結果")
+        self.until(lambda: self.sees("停不下來"))
+        self.assertEqual(self.window.get_focus(), self.window.overview.operation.done)
+        self.press("完成")
+        self.until(lambda: self.sees("服務正常執行中"))
+        self.go("更新與備份")
+        self.assertFalse(self.sees("查看結果"))
+
     def test_every_page_fits_the_smallest_window(self):
+        (self.path / "data/ai-config.override.yaml").write_text("model: openrouter/deepseek-v4-flash-long-name-free\n")
         self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
         self.open()
         self.until(lambda: self.sees("沒有排隊的工作"))
@@ -730,6 +901,8 @@ class LookTest(WindowTest):
                     if ok and bounds.get_width():
                         self.assertGreaterEqual(bounds.get_x(), -1, (width, scale, widget))
                         self.assertLessEqual(bounds.get_x() + bounds.get_width(), self.window.get_width() + 1, (width, scale, widget))
+                    if isinstance(widget, Gtk.Label):
+                        self.assertFalse(widget.get_layout().is_ellipsized(), (width, scale, widget.get_label()))
                 self.shot(f"23-{title}-{width}-{scale}")
         settings.set_property("gtk-xft-dpi", dpi)
         self.window.set_default_size(400, 600)

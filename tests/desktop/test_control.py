@@ -199,6 +199,7 @@ class OverviewDataTest(DesktopCase):
             ("other: 1\nmodel: 'a/b#c'\n", "a/b#c"),
             ("model: a/b # 註解\r\n", "a/b"),
             ("model:\n", "mock/a"), ("model: ''\n", "mock/a"), ("chat:\n  model: x/y\n", "mock/a"), ("# model: x/y\n", "mock/a"),
+            ("model: null\n", "mock/a"), ("model: ~\n", "mock/a"),
         ):  # fmt: skip
             override.write_text(text, newline="")
             self.assertEqual(self.deployment.model(), model, text)
@@ -248,6 +249,14 @@ class OverviewDataTest(DesktopCase):
             damage(path)
             with self.subTest(name):
                 self.assertFalse(next(backup for backup in list_backups(self.path) if backup.path == path).complete)
+
+    @unittest.skipIf(os.geteuid() == 0, "root 讀得到所有檔案")
+    def test_one_unreadable_backup_does_not_hide_the_others(self):
+        locked = self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
+        self.make_backup("20260101-080000-v2.44.0-to-v2.45.0")
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        self.assertEqual([(backup.size is None, backup.complete) for backup in list_backups(self.path)], [(True, False), (False, True)])
 
     @unittest.skipIf(os.geteuid() == 0, "root 讀得到所有檔案")
     def test_unreadable_backups_are_an_error(self):

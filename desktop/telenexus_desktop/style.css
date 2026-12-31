@@ -10,9 +10,6 @@
 .small {
   font-size: 0.9em;
 }
-.strong {
-  font-weight: 600;
-}
 .headline {
   font-size: 1.5em;
   font-weight: 700;
@@ -53,6 +50,10 @@ row.property .subtitle {
   color: var(--tn-text);
 }
 
+statuspage.trouble .icon {
+  color: var(--tn-danger);
+  opacity: 1;
+}
 .chip {
   background: var(--tn-accent-soft);
   color: var(--tn-accent);

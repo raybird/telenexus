@@ -8,7 +8,7 @@ from .widgets import (
     HORIZONTAL, UNKNOWN, VERTICAL, age, box, boxed_list, button, icon, label, moment, page, replace_rows, section, short_label,
 )  # fmt: skip
 
-from gi.repository import Adw, GLib, Gtk, Pango  # isort: skip
+from gi.repository import Adw, GLib, Gtk  # isort: skip
 
 OVERALL = {
     "running": ("服務正常執行中", "object-select-symbolic", "tone-ok"),
@@ -30,30 +30,32 @@ class Stat(Gtk.Box):
     def __init__(self, name: str, icon_name: str) -> None:
         super().__init__(orientation=VERTICAL, spacing=4, hexpand=True, css_classes=["tile", "stat"])
         self.append(box(HORIZONTAL, icon(icon_name, "muted", size=15), label(name, "muted", "small"), spacing=7))
-        self.value = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["value"])
-        self.note = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["muted", "small"])
+        self.value = label("", "value")
+        self.note = label("", "muted", "small")
         self.append(self.value)
         self.append(self.note)
         self.put("讀取中")
 
     def put(self, value: str, note: str = "") -> None:
-        for widget, text in ((self.value, value), (self.note, note or " ")):
-            widget.set_label(text)
-            widget.set_tooltip_text(text.strip() or None)  # 太長而被省略時看得到全文
+        self.value.set_label(value)
+        self.note.set_label(note or " ")
 
 
 class Overview(Gtk.Stack):
     def __init__(self, window) -> None:
         super().__init__(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.window = window
         self.last_rows: list = []
+        self.loading = Adw.StatusPage(child=Adw.Spinner(width_request=48, height_request=48))
         self.operation = operation.OperationView(window)
         for name, child in {
-            "loading": Adw.StatusPage(title="讀取狀態中", child=Adw.Spinner(width_request=48, height_request=48)),
+            "loading": self.loading,
             "problem": self._problem_page(window),
             "main": self._main_page(window),
             "operation": page(self.operation),
         }.items():
             self.add_named(child, name)
+        self.show_loading()
 
     def _problem_page(self, window) -> Gtk.Widget:
         self.problem_text = label(selectable=True, xalign=0.5)
@@ -61,7 +63,7 @@ class Overview(Gtk.Stack):
         self.retry = button("重試", lambda _b: window.refresh(), "suggested-action")
         self.retry.set_halign(Gtk.Align.CENTER)
         content = box(VERTICAL, self.problem_text, self.problem_detail, self.retry, spacing=18)
-        self.problem = Adw.StatusPage(icon_name="dialog-warning-symbolic", child=content, css_classes=["compact"])
+        self.problem = Adw.StatusPage(icon_name="dialog-warning-symbolic", child=content, css_classes=["compact", "trouble"])
         return self.problem
 
     def _main_page(self, window) -> Gtk.Widget:
@@ -92,6 +94,10 @@ class Overview(Gtk.Stack):
 
     # --- 內容 -------------------------------------------------------------
 
+    def show_loading(self, title: str = "讀取狀態中") -> None:
+        self.loading.set_title(title)
+        self.set_visible_child_name("loading")
+
     def show_problem(self, heading: str, message: str, hint: str, detail: str) -> None:
         self.problem.set_title(heading)
         self.problem.set_description(GLib.markup_escape_text(message))
@@ -100,7 +106,7 @@ class Overview(Gtk.Stack):
         self.problem_detail.set_visible(bool(detail))
         if self.get_visible_child_name() != "problem":
             self.set_visible_child_name("problem")
-            self.retry.grab_focus()  # 否則焦點落在可選取的文字上，整段反白
+            self.window.focus_on(self, self.retry)  # 否則焦點落在可選取的文字上，整段反白
 
     def show_status(self, status: Status, elsewhere: dict | None) -> None:
         """elsewhere 是正在「更新與備份」顯示的操作；那段期間不能從這裡啟停。"""
