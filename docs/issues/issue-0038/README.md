@@ -23,6 +23,7 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 
 - `desktop/telenexus_desktop/deployment.py` - 426 的說明
 - `src/services/context-snapshots.ts` - 狀態頁比對模型
+- `src/web/public/app/views/status.js` - 「尚未檢查這個模型」不標成有問題
 - `desktop/telenexus_desktop/shell.py`、`logs.py` - 遮蔽的樣式與分行
 - `tests/` - 對應測試
 - `docs/installation.md`、`docs/runtime-boundary-and-security.md` - 說明與遮蔽範圍
@@ -40,7 +41,7 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 
 - **核准日期**: 2026-12-31
 - **核准來源**: 2026-12-31 使用者看過逐項對應 AC-1～AC-4 的行為、兩段文字與不做的範圍後，對「你是否核准這四項行為，讓我開分支實作 #38 並送獨立審查？」回覆「核准」（AC-1～AC-4）
-- **核准 commit**: `待提交`
+- **核准 commit**: ebca3ea
 
 ## 風險與首要驗證
 
@@ -55,13 +56,23 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
 | TBD-1 | 核准 AC-1～AC-4，包含「服務需要更新」與「尚未檢查這個模型」兩段文字 | 已解決（2026-12-31）：使用者核准四項與兩段文字，並同意換模型後不立刻重新檢查、金鑰前面直接接一般英文字母或數字時仍認不出來 | 核准前不實作 |
+| TBD-2 | 實作時發現、這次沒有改的遮蔽缺口（v2.50.0 就有）：JWT、`Bearer`、`Basic` 前面緊接中文字時認不出來（`sk-…` 這類可以）；金鑰與前面的英數字之間只隔著顏色碼或響鈴之類不分行的控制字元時認不出來。建議另開 issue 補上，或不處理 | 待確認 | 不影響 AC-1～AC-4；只影響不在設定裡的金鑰 |
+| TBD-3 | 狀態頁在完全沒有檢查紀錄時顯示「(尚未檢查)」，而且標成紅色，看起來像有問題（v2.50.0 就有）。建議和「尚未檢查這個模型」一樣不標紅 | 待確認 | 不影響 AC-2；只在剛安裝或停用健康檢查時看得到 |
 
 ## 實作與驗證步驟
 
-1. ⏳ **AC-3、AC-4：執行紀錄的遮蔽** — 驗證方式：遮蔽與執行紀錄的測試，加上改壞測試
-2. ⏳ **AC-1：服務需要更新** — 驗證方式：`test_model_problem`
-3. ⏳ **AC-2：狀態頁比對模型** — 驗證方式：`provider-status` 的測試
-4. ⏳ **文件、完整檢查與獨立審查** — 驗證方式：`npm test`、`npm run lint`、`npm run build`、視窗測試
+1. ✅ **AC-3、AC-4：執行紀錄的遮蔽** — 驗證方式：遮蔽與執行紀錄的測試，加上改壞測試
+2. ✅ **AC-1：服務需要更新** — 驗證方式：`test_model_problem`
+3. ✅ **AC-2：狀態頁比對模型** — 驗證方式：`provider-status` 的測試
+4. ✅ **文件與完整檢查** — 驗證方式：`npm test`、`npm run lint`、`npm run build`、視窗測試
+
+紅燈、綠燈、改壞測試與新舊版比較見[驗證紀錄](./evidence/verification.md)。獨立審查以審查報告為準。
+
+實作時的選擇：
+
+- **AC-3**：`Bearer`、`Basic`、JWT 與 `pass=` 的開頭限制有同樣的問題，一起修正。
+- **AC-4**：同一行在換頁等字元的地方「接起來」與「分開」各看一次，任一種認得出來就遮蔽。只接起來的話，緊接在這類字元後面的金鑰會從原本認得出來變成認不出來。畫面上這類字元會拿掉，前後的文字顯示在同一行。
+- **AC-2**：狀態頁對尚未檢查的項目不標紅色，新的文字沿用這個規則。
 
 ## Timeline
 
@@ -74,4 +85,4 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 **建立日期**: 2026-12-31  
 **分級**: Small  
 **風險**: Medium  
-**狀態**: 實作中
+**狀態**: 審查中
