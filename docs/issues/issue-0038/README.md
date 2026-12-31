@@ -10,7 +10,7 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 
 ## 現況
 
-**現行 review**: [review-786479c.md](./review-786479c.md)
+**現行 review**: [review-8c3f22a.md](./review-8c3f22a.md)
 
 ## 問題與原因
 
@@ -69,6 +69,7 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 | TBD-6 | 審查 NICE TO HAVE 1：JSON 裡換頁、退格與顏色碼的跳脫寫法，後面緊接的金鑰仍認不出來（v2.50.0 就有）。建議和 TBD-2 一起決定 | 不影響本次交付（2026-12-31）：使用者同意和 TBD-2 一起另開 issue。追蹤：[GitHub issue 39](https://github.com/raybird/telenexus/issues/39) | AC-3 只包含換行、歸位與定位三種跳脫字元；補上會是新的行為，需要新的驗收條件 |
 | TBD-7 | 審查 NICE TO HAVE 2：驗證紀錄沒有寫被測的提交。建議有其他修正時一起補 | 已解決（2026-12-31）：使用者同意修正，已寫入驗證紀錄 | 審查已在被審查的提交重跑，結果相同 |
 | TBD-8 | 審查 NICE TO HAVE 3：`docs/installation.md` 開頭的最後更新日期仍是 2026-12-02。建議有其他修正時一起改 | 已解決（2026-12-31）：使用者同意修正，已更新 | 只影響文件日期 |
+| TBD-9 | 增量覆審 NICE TO HAVE 1：響鈴、垂直定位與另一種顏色碼的跳脫寫法，後面緊接的金鑰也認不出來，安全說明只列了換頁、退格與顏色碼三種 | 不影響本次交付（2026-12-31）：和 TBD-6 同一類，依使用者同意的「剩下的金鑰遮蔽漏洞另開 issue」處理，安全說明到時一起改。追蹤：[GitHub issue 39](https://github.com/raybird/telenexus/issues/39) | 讀者可能以為只有列出的三種；不影響 AC-1～AC-5 |
 
 ## 實作與驗證步驟
 
@@ -94,9 +95,10 @@ GitHub：https://github.com/raybird/telenexus/issues/38
 | 2026-12-31 | 使用者核准 AC-1～AC-4，開始實作 |
 | 2026-12-31 | 獨立審查 786479c 通過，附 2 項 SHOULD FIX 與 3 項 NICE TO HAVE，等待使用者決定（TBD-4～TBD-8） |
 | 2026-12-31 | 使用者核准新增 AC-5，TBD-4、5、7、8 一起修正，TBD-2 與 TBD-6 移到 GitHub issue 39。原本的核准基線是 ebca3ea（AC-1～AC-4，條文沒有改變） |
+| 2026-12-31 | 增量覆審 8c3f22a 通過，沒有 MUST FIX 與 SHOULD FIX；唯一的次要建議移到 GitHub issue 39（TBD-9） |
 
 ---
 **建立日期**: 2026-12-31  
 **分級**: Small  
 **風險**: Medium  
-**狀態**: 審查中
+**狀態**: 已完成
