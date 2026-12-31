@@ -14,7 +14,7 @@ GitHub：https://github.com/raybird/telenexus/issues/35
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
-| GitHub issue #35 | `gh issue view 35 --repo raybird/telenexus --json state -q .state` | OPEN | 2026-12-31 |
+| GitHub issue #35 | `gh issue view 35 --repo raybird/telenexus --json state -q .state` | CLOSED | 2026-12-31 |
 | 相依的 GitHub issue #34 | `gh issue view 34 --repo raybird/telenexus --json state -q .state` | CLOSED | 2026-12-30 |
 
 ## 文件清單
