@@ -202,7 +202,11 @@ class Overview(Gtk.Stack):
             self.model.put(name, provider)
         if backups is None:
             self.backup.put(UNKNOWN, "讀不到備份資料夾")
-        elif usable := [backup for backup in backups if backup.complete]:
-            self.backup.put(moment(usable[0].created), "升級前自動建立")
-        else:
+            return
+        latest = next((backup for backup in backups if backup.complete or backup.size is None), None)  # 不完整的不算
+        if not latest:
             self.backup.put("還沒有", "升級時會自動建立")
+        elif latest.complete:
+            self.backup.put(moment(latest.created), "升級前自動建立")
+        else:
+            self.backup.put(UNKNOWN, "讀不到最新的備份")

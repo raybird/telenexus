@@ -124,16 +124,19 @@ class DesktopCase(unittest.TestCase):
             return json.loads((self.bin / "state.json").read_text())
 
     def set_state(self, **values) -> None:
+        self._change_state(lambda state: state.update(values))
+
+    def _change_state(self, change) -> None:
+        """讀與寫在同一次鎖定裡，才不會蓋掉假 docker 同時寫入的內容。"""
         file = self.bin / "state.json"
         with self.state_lock():
             current = json.loads(file.read_text()) if file.exists() else {}
-            file.write_text(json.dumps({**current, **values}))
+            change(current)
+            file.write_text(json.dumps(current))
 
     def set_box(self, name: str, **values) -> None:
-        boxes = self.state["boxes"]
-        boxes.setdefault(name, {"state": "running", "health": "healthy", "image": f"ghcr.io/raybird/telenexus-memoria:{OLD}"})
-        boxes[name].update(values)
-        self.set_state(boxes=boxes)
+        new = {"state": "running", "health": "healthy", "image": f"ghcr.io/raybird/telenexus-memoria:{OLD}"}
+        self._change_state(lambda state: state["boxes"].setdefault(name, new).update(values))
 
     def make_backup(self, name: str) -> Path:
         """和升級流程建立的備份相同的結構。"""

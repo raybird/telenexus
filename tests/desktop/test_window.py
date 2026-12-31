@@ -592,6 +592,21 @@ class LookTest(WindowTest):
         self.go("更新與備份")
         self.assertTrue(self.sees("讀不到備份資料夾") and self.sees(OLD))
 
+    @unittest.skipIf(os.geteuid() == 0, "root 讀得到所有檔案")
+    def test_unreadable_latest_backup_is_not_hidden(self):
+        locked = self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        self.open()
+        self.assertEqual(self.stat("backup"), ("無法取得", "讀不到最新的備份"))
+        self.make_backup("20260201-080000-v2.44.0-to-v2.45.0")
+        self.go("更新與備份")
+        self.until(lambda: self.sees("v2.44.0 升級到 v2.45.0 之前"))
+        self.assertTrue(self.sees("讀不到內容，不能用來退回"))
+        self.assertEqual(self.window.overview.backup.value.get_label(), "無法取得", "不能把較舊的寫成最近的")
+        self.make_backup("20260401-080000-v2.46.0-to-v2.47.0")
+        self.until(lambda: self.window.overview.backup.value.get_label() == "4月1日 08:00")
+
     def test_main_button_is_what_is_needed_now(self):
         self.open()
 
@@ -796,35 +811,46 @@ class LookTest(WindowTest):
         self.assertTrue(self.sees("停止服務失敗"))
 
     def test_late_answers_do_not_replace_newer_ones(self):
-        """操作之前就開始查的狀態與工作數，操作之後才回來。"""
+        """操作之前查到的狀態與工作數，操作之後才回來。"""
         self.open()
         self.until(lambda: self.stat("work")[0] == "0")
-        window, before = self.window, desktop.read_snapshot(self.path)
-        release, done = threading.Event(), []
+        window, release, read, done = self.window, threading.Event(), [], []
+        window._stop_timers()  # 否則計時器會再查一次，蓋掉要檢查的結果
+        self.until(lambda: not window.refreshing)
         self.addCleanup(release.set)
         real = desktop.in_background
 
         def late(work, finish):
-            def wait():
+            def answer():
+                result = work()
+                read.append(1)
                 release.wait(20)
-                return work()
+                return result
 
-            real(wait, lambda *result: (finish(*result), done.append(1)))
+            real(answer, lambda *result: (finish(*result), done.append(1)))
 
         with mock.patch.object(desktop, "in_background", late):
-            window.refreshing = False
             window.refresh()
             window._look_at_work()
-        for name in SERVICES:
-            self.set_box(name, state="exited")
-        self.window._leave_operation()
-        self.until(lambda: self.sees("服務已停止"))
-        self.patch(mock.patch.object(desktop, "read_snapshot", lambda _path: before))
-        with mock.patch.object(window, "refresh"), mock.patch.object(window, "_look_at_work"):
-            release.set()
-            self.until(lambda: len(done) == 2)
-            self.assertTrue(self.sees("服務已停止"))
-            self.assertEqual(self.stat("work")[0], "—")
+        self.until(lambda: len(read) == 2)
+        self.set_box("memoria", state="exited")
+        self.set_state(work={"telenexus": [[3, 0]], "agent-runner": [[0, 0]]})
+        window._leave_operation()
+        self.until(lambda: self.sees("長期記憶已停止") and self.stat("work")[0] == "3")
+        release.set()
+        self.until(lambda: len(done) == 2)
+        self.assertTrue(self.sees("長期記憶已停止"))
+        self.assertEqual(self.stat("work")[0], "3")
+
+    def test_work_is_not_looked_up_while_out_of_sight(self):
+        self.open()
+        self.until(lambda: self.stat("work")[0] == "0")
+        self.set_state(work={"telenexus": [[3, 0]], "agent-runner": [[0, 0]]})
+        with mock.patch.object(self.window, "is_suspended", lambda: True):
+            self.window._look_at_work()
+            self.settle(1.5)
+            self.assertEqual(self.stat("work")[0], "0")
+        self.until(lambda: self.stat("work")[0] == "3")  # 看得到之後馬上查
 
     # --- SCN-006 ----------------------------------------------------------
 
@@ -854,6 +880,20 @@ class LookTest(WindowTest):
         self.window.updates.check.grab_focus()
         self.set_state(fail={"version": "Cannot connect to the Docker daemon"})
         self.until(lambda: self.window.overview.get_visible_child_name() == "problem")
+        self.assert_keyboard_works()
+
+    def test_focus_stays_in_the_sidebar_when_it_covers_the_page(self):
+        self.open()
+        self.window.set_default_size(400, 600)
+        self.until(lambda: self.window.split.get_collapsed())
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "upgrade", STEPS, from_version=OLD, to_version=NEW)
+            self.until(lambda: self.operating("updates"))
+            self.window.split.set_show_content(False)
+            self.settle(0.6)
+            self.window.navigation.get_row_at_index(1).grab_focus()
+            running.finish(False, "失敗的原因")
+        self.until(lambda: self.window.shown_operation["status"] == "failed")
         self.assert_keyboard_works()
 
     def test_failed_stop_is_mentioned_on_the_updates_page(self):
