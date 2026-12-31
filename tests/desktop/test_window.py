@@ -1,4 +1,4 @@
-"""issue 0035 SCN-002～009：實際開視窗操作。沒有 GTK 或螢幕時略過。
+"""issue 0035 SCN-002～009、issue 0036 SCN-004～007：實際開視窗操作。沒有 GTK 或螢幕時略過。
 
     xvfb-run -a dbus-run-session -- /usr/bin/python3 -B -m unittest discover -s tests/desktop -p test_window.py
 設定 SHOTS=<目錄> 會把每個畫面存成 PNG。
@@ -6,6 +6,8 @@
 
 import os
 import re
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -13,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from support import NEW, OLD, SERVICES, DesktopCase
-from telenexus_desktop import launch, progress, releases, worker
+from telenexus_desktop import installer, launch, progress, releases, worker
 from telenexus_desktop.shell import OperationError
 
 try:
@@ -29,6 +31,8 @@ except (ImportError, ValueError) as error:
     raise unittest.SkipTest(f"無法開視窗：{error}") from error
 
 from telenexus_desktop import app as desktop  # noqa: E402
+
+from test_self_update import NEWER, CoreCase, ReleaseServer, make_source, tree  # noqa: E402
 
 LOG = GLib.LogLevelFlags.LEVEL_WARNING | GLib.LogLevelFlags.LEVEL_CRITICAL
 
@@ -71,7 +75,7 @@ class WindowTest(DesktopCase):
     def until(self, condition, timeout=20.0):
         end = time.monotonic() + timeout
         while not condition():
-            self.assertLess(time.monotonic(), end, f"等不到；畫面文字：{self.texts()}")
+            self.assertLess(time.monotonic(), end, f"等不到；畫面文字：{self.texts()}；{self.window.op_detail_text.get_label()}")
             self.settle(0.02)
 
     def open(self) -> None:
@@ -278,6 +282,218 @@ class WindowTest(DesktopCase):
         self.settle(0.5)
         self.assertLessEqual(self.window.get_width(), 380)
         self.shot("12-最小尺寸")
+
+
+class SelfUpdateTest(WindowTest):
+    """已安裝的是 OLD，最新正式版是 NEW。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.source = make_source(self.root / "new", NEW)
+        with mock.patch.object(installer, "_self_check"):
+            installer.install(make_source(self.root / "old", OLD), self.path)
+        self.patch(mock.patch.object(desktop, "VERSION", OLD))
+        self.patch(mock.patch.object(desktop, "CAN_UPDATE", True))
+        self.latest = self.patch(mock.patch.object(releases, "latest_version", return_value=NEW))
+        self.restart = self.patch(mock.patch.object(self.app, "restart"))
+        self.offline = False
+
+    def fake_bundle(self, tag, target):
+        if self.offline and target.name.startswith("telenexus-desktop-"):  # 只有更新桌面程式時連不上
+            raise OperationError("連不到 GitHub，請確認網路連線。")
+        bundle = super().fake_bundle(tag, target)
+        make_source(bundle / "desktop", tag)
+        return bundle
+
+    def app_files(self):
+        return tree(installer.app_dir())
+
+    def wait_banner(self) -> None:
+        """橫幅展開的動畫開始後，內容才看得到、按得到。"""
+        self.until(lambda: self.window.banner.get_revealed() and self.sees(f"桌面程式有新版 {NEW}"))
+
+    def test_banner_updates_only_the_app_and_restarts(self):
+        self.open()
+        self.wait_banner()
+        self.assertIn(OLD, self.texts())
+        self.assertTrue(self.sees("桌面程式版本"))
+        self.settle(0.5)
+        self.shot("13-桌面程式有新版")
+        self.press("更新")
+        self.until(lambda: self.window.stack.get_visible_child_name() == "operation")
+        self.until(lambda: not self.window.banner.get_revealed())
+        self.until(lambda: self.restart.called)
+        self.restart.assert_called_once_with(upgrade=False)
+        self.assertTrue(self.app_files() == tree(self.source))
+        self.assertEqual(self.actions(), [], "服務不能停止或重新啟動")
+        self.latest.assert_called_once()
+
+        self.window.destroy()  # 換成新版之後
+        with mock.patch.object(desktop, "VERSION", NEW):
+            self.open()
+            self.until(lambda: self.sees("服務正常執行中"))
+            self.settle(1.5)
+            self.assertFalse(self.window.banner.get_revealed())
+        self.restart.assert_called_once()
+
+    def test_window_opened_after_the_update_finished_does_not_restart(self):
+        worker.execute(self.path, "update-app", NEW)
+        with mock.patch.object(desktop, "VERSION", NEW):
+            self.open()
+            self.until(lambda: self.sees(f"桌面程式已更新到 {NEW}"))
+            self.until(lambda: self.sees("服務正常執行中"))
+        self.restart.assert_not_called()
+
+    def test_unknown_latest_version_is_silent(self):
+        self.latest.side_effect = OperationError("連不到 GitHub。")
+        self.open()
+        self.until(lambda: self.latest.called)
+        self.settle(0.5)
+        self.assertFalse(self.window.banner.get_revealed())
+        self.assertIsNone(self.window.get_visible_dialog())
+        self.assertFalse(self.sees("GitHub"))
+        self.assertTrue(self.sees("服務正常執行中"))
+
+    def test_failed_update_explains_and_can_be_retried(self):
+        self.open()
+        self.wait_banner()
+        before, self.offline = self.app_files(), True
+        self.press("更新")
+        self.until(lambda: self.sees("更新桌面程式失敗"))
+        self.assertTrue(self.sees("連不到 GitHub"))
+        self.assertIsNone(self.window.get_visible_dialog())
+        self.shot("14-更新失敗")
+        self.assertTrue(self.app_files() == before)
+        self.restart.assert_not_called()
+        self.press("完成")
+        self.wait_banner()
+        self.offline = False
+        self.press("更新")
+        self.until(lambda: self.restart.called)
+
+    def test_app_can_be_updated_when_services_cannot_be_managed(self):
+        self.set_state(fail={"version": "permission denied while trying to connect"})
+        self.open()
+        self.wait_banner()
+        self.press("更新")
+        self.until(lambda: self.restart.called)
+
+    def test_banner_is_hidden_while_operating(self):
+        self.open()
+        self.wait_banner()
+        with progress.operation_lock(self.path):
+            progress.Progress(self.path, "restart", [("stop", "停止服務")])
+            self.until(lambda: self.sees("重新啟動服務進行中"))
+            self.assertFalse(self.window.banner.get_revealed())
+
+    def test_upgrade_updates_the_app_first(self):
+        self.open()
+        self.offer()
+        self.assertTrue(self.sees("會先更新它並重新開啟視窗"))
+        self.shot("15-升級前先更新")
+        self.press("先更新桌面程式")
+        self.until(lambda: self.restart.called)
+        self.restart.assert_called_once_with(upgrade=True)
+        self.assertEqual(self.actions(), [])
+
+        self.window.destroy()
+        self.app.upgrade = True  # 新版以 --upgrade 開啟
+        with mock.patch.object(desktop, "VERSION", NEW):
+            self.open()
+            dialog = self.dialog()
+            self.assertEqual((dialog.get_heading(), dialog.get_default_response()), (f"升級到 {NEW}", "cancel"))
+            self.assertEqual(self.actions(), [], "確認之前不能停止服務")
+            self.press("開始升級")
+            self.until(lambda: self.sees("升級完成"))
+        self.assertEqual([item[0] for item in self.launches], ["update-app", "upgrade"])
+        self.assertFalse(self.app.upgrade)
+
+    def test_upgrade_can_continue_when_the_app_cannot_update(self):
+        self.offline = True
+        self.open()
+        for answer in ("取消", "用現在的版本繼續"):
+            self.offer()
+            self.press("先更新桌面程式")
+            self.until(lambda: self.window.get_visible_dialog() and self.window.get_visible_dialog().get_heading() == "桌面程式沒有更新成功")
+            dialog = self.dialog()
+            self.assertEqual((dialog.get_default_response(), dialog.get_close_response()), ("cancel", "cancel"))
+            self.assertTrue(self.sees("連不到 GitHub"))
+            self.shot("16-更新失敗仍可升級")
+            self.press(answer)
+            if answer == "取消":
+                self.until(lambda: self.window.get_visible_dialog() is None)
+                self.settle(1.5)
+                self.assertEqual(self.actions(), [])
+                self.press("完成")
+                self.until(lambda: self.sees("服務正常執行中"))
+        self.until(lambda: self.sees("升級完成"))
+        self.assertEqual([item[0] for item in self.launches], ["update-app", "update-app", "upgrade"])
+
+
+for name in [name for name in dir(WindowTest) if name.startswith("test_")]:
+    setattr(SelfUpdateTest, name, None)  # 只借用操作視窗的方法，不重跑原本的案例
+
+
+class RestartTest(CoreCase):
+    """真的按下更新：同一個程序換成新版，並重新取得應用程式名稱。"""
+
+    DRIVER = """
+import sys
+sys.argv = sys.argv[1:]
+sys.path.insert(0, sys.argv[0].rpartition("/")[0])
+import threading
+from unittest import mock
+from telenexus_desktop import app, releases, worker
+url = sys.argv.pop()
+releases.LATEST_URL, releases.TAG_URL = url + "/latest", url + "/tags/{tag}"
+
+def press():
+    window = app.Gtk.Application.get_default().get_active_window()
+    if window and window.banner.get_revealed():
+        window.banner.emit("button-clicked")
+        return False
+    return True
+
+def start_worker(path, operation, target=None, interrupt=False):  # 留在同一個程序，才會連到假的 release 伺服器
+    thread = threading.Thread(target=worker.execute, args=(path, operation, target, interrupt), daemon=True)
+    thread.start()
+    return mock.Mock(poll=lambda: None if thread.is_alive() else 0, returncode=0)
+
+app.launch.start_worker = start_worker
+app.GLib.timeout_add(100, press)
+sys.exit(app.main())
+"""
+
+    def test_process_becomes_the_new_version(self):
+        server = ReleaseServer(self)
+        server.publish(make_source(self.root / "newer", NEWER))
+        installer.install(self.old, self.path)
+        program = installer.app_dir() / "telenexus-desktop"
+        env = {**os.environ, "https_proxy": "http://127.0.0.1:1"}  # 換成新版之後不連到真的 GitHub
+        process = subprocess.Popen(
+            [sys.executable, "-B", "-c", self.DRIVER, str(program), server.url], env=env, stderr=subprocess.DEVNULL
+        )
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+
+        def owner() -> str:
+            call = ["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/", "--method",
+                    "org.freedesktop.DBus.GetConnectionUnixProcessID", desktop.APP_ID]  # fmt: skip
+            return subprocess.run(call, capture_output=True, text=True, check=False).stdout
+
+        end = time.monotonic() + 40
+        while True:
+            self.assertIsNone(process.poll(), "程序結束了")
+            command = Path(f"/proc/{process.pid}/cmdline").read_bytes().decode().split("\0")
+            if command[1:2] == [str(program)] and str(process.pid) in owner():
+                break
+            self.assertLess(time.monotonic(), end, command)
+            time.sleep(0.1)
+        self.assertEqual(command[2:], [str(self.path), ""], "繼續管理同一個部署")
+        self.assertTrue(tree(installer.app_dir()) == tree(self.root / "newer"))
+        self.assertEqual(self.actions(), [])
+        time.sleep(1)
+        self.assertIsNone(process.poll(), "新版要持續執行")
 
 
 if __name__ == "__main__":

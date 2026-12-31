@@ -112,14 +112,22 @@ class DesktopCase(unittest.TestCase):
 
     # --- 假 docker 的狀態 --------------------------------------------------
 
+    @contextmanager
+    def state_lock(self):
+        with (self.bin / "state.lock").open("a") as file:
+            fcntl.flock(file, fcntl.LOCK_EX)
+            yield
+
     @property
     def state(self) -> dict:
-        return json.loads((self.bin / "state.json").read_text())
+        with self.state_lock():
+            return json.loads((self.bin / "state.json").read_text())
 
     def set_state(self, **values) -> None:
         file = self.bin / "state.json"
-        current = json.loads(file.read_text()) if file.exists() else {}
-        file.write_text(json.dumps({**current, **values}))
+        with self.state_lock():
+            current = json.loads(file.read_text()) if file.exists() else {}
+            file.write_text(json.dumps({**current, **values}))
 
     def set_box(self, name: str, **values) -> None:
         boxes = self.state["boxes"]

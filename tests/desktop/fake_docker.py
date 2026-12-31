@@ -4,6 +4,7 @@
 compose 設定由部署目錄裡真正的 docker-compose.yml 推得，所以換版本要真的改到檔案才算數。
 """
 
+import fcntl
 import json
 import os
 import re
@@ -24,6 +25,8 @@ SERVICES = {
     "memoria-ui": {"/data": "memoria_data"},
 }
 
+lock = (HERE / "state.lock").open("a")
+fcntl.flock(lock, fcntl.LOCK_EX)  # 視窗與操作會同時執行 docker；到程序結束才放開
 state = json.loads(STATE.read_text())
 args = sys.argv[1:]
 state["calls"].append(args)
