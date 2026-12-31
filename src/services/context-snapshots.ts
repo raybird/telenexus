@@ -76,12 +76,16 @@ export function writeContextSnapshots(
       'provider-status',
       () => {
         const health = readHealthState(resolveModelHealthStatePath());
-        const healthLine = health
-          ? `${health.status === 'healthy' ? '✅ healthy' : '🚨 failing'}` +
-            (health.status === 'failing'
-              ? ` (since ${new Date(health.since).toLocaleString('zh-TW')})`
-              : '')
-          : '(尚未檢查)';
+        // 換模型後到下一次檢查前，狀態檔記的是前一個模型；舊版留下的狀態沒有記模型，照常顯示
+        const otherModel = health?.model !== undefined && health.model !== getProvider().model;
+        const healthLine = otherModel
+          ? '尚未檢查這個模型'
+          : health
+            ? `${health.status === 'healthy' ? '✅ healthy' : '🚨 failing'}` +
+              (health.status === 'failing'
+                ? ` (since ${new Date(health.since).toLocaleString('zh-TW')})`
+                : '')
+            : '(尚未檢查)';
 
         return [
           '# Provider Status',

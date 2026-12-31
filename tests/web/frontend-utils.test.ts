@@ -11,6 +11,31 @@ const { buildCron, describeCron, parseCron } = await load('utils/cron.js');
 const { renderMarkdownToHtml } = await load('utils/markdown.js');
 const { formatRunTime, runnerSuccessRate } = await load('utils/format.js');
 const { createHistoryPager } = await load('utils/history-pager.js');
+const { describeModelHealth } = await load('views/status.js');
+
+test('issue 0038 AC-2：狀態頁照實顯示模型健康，尚未檢查這個模型時不標成有問題', () => {
+  const empty = {
+    runtime: '',
+    scheduler: '',
+    error: '',
+    runner: '',
+    memory: '',
+    memoria: '',
+    memoryIntent: '',
+    promptSession: ''
+  };
+  const shown = (health: string) => {
+    const status = toStructuredStatus({ ...empty, provider: `- Model Health: ${health}` });
+    return describeModelHealth((status.provider as { model_health?: string }).model_health);
+  };
+  assert.deepEqual(shown('✅ healthy'), { text: '正常', bad: false });
+  assert.deepEqual(shown('尚未檢查這個模型'), { text: '尚未檢查這個模型', bad: false });
+  assert.deepEqual(shown('🚨 failing (since 2026/12/31 下午1:20:31)'), {
+    text: '🚨 failing (since 2026/12/31 下午1:20:31)',
+    bad: true
+  });
+  assert.deepEqual(describeModelHealth(undefined), { text: '尚未檢查', bad: false });
+});
 
 test('SCN-006：每小時、每天、每週與自訂都產生對應的 cron', () => {
   assert.equal(buildCron({ mode: 'hourly', minute: '5' }), '5 * * * *');

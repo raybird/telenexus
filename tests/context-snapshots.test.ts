@@ -225,6 +225,45 @@ test('AC-3：data/memory.db 不是 SQLite 時 memory-status 照常更新、不�
   });
 });
 
+// issue 0038 AC-2：狀態檔記的是別的模型時，結果不算在目前的模型上
+test('issue 0038 AC-2：換模型後到下一次檢查前，模型健康顯示尚未檢查這個模型', () => {
+  withSnapshotDataDir((projectDir, contextDir) => {
+    fs.writeFileSync(path.join(projectDir, 'ai-config.yaml'), 'provider: opencode\nmodel: a/old\n');
+    const override = path.join(process.env.DB_DIR!, 'ai-config.override.yaml');
+    const statePath = path.join(process.env.DB_DIR!, 'model-health-state.json');
+    const failing = { status: 'failing', signature: 'unknown:1', since: 1798695631431 };
+    const healthy = { status: 'healthy', signature: null, since: 1798695631431 };
+    const health = (state: object | null): string => {
+      if (state) fs.writeFileSync(statePath, JSON.stringify({ lastAlertAt: 0, ...state }));
+      else fs.rmSync(statePath, { force: true });
+      quietly(() => writeContextSnapshots(stubMemory({ failSchedules: false })));
+      const content = fs.readFileSync(path.join(contextDir, 'provider-status.md'), 'utf8');
+      return content.match(/^- Model Health: (.*)$/m)![1]!;
+    };
+
+    // 模型沒有換，或舊版留下、沒有記模型的狀態：照常顯示
+    for (const model of [{ model: 'a/old' }, {}]) {
+      assert.match(health({ ...failing, ...model }), /^🚨 failing \(since .+\)$/);
+      assert.equal(health({ ...healthy, ...model }), '✅ healthy');
+    }
+
+    // 換了模型：前一個模型的失敗與正常都不算
+    fs.writeFileSync(override, 'model: b/new\n');
+    assert.equal(health({ ...failing, model: 'a/old' }), '尚未檢查這個模型');
+    assert.equal(health({ ...healthy, model: 'a/old' }), '尚未檢查這個模型');
+    assert.match(health(failing), /^🚨 failing/);
+    assert.equal(health(null), '(尚未檢查)');
+
+    // 檢查過新模型之後
+    assert.match(health({ ...failing, model: 'b/new' }), /^🚨 failing/);
+    assert.equal(health({ ...healthy, model: 'b/new' }), '✅ healthy');
+
+    // 換回原本的模型：它的結果仍然有效
+    fs.rmSync(override);
+    assert.match(health({ ...failing, model: 'a/old' }), /^🚨 failing/);
+  });
+});
+
 test('AC-4：snapshot 開始失敗時記一次 runtime issue，持續失敗不重複記，恢復時印 log', () => {
   withSnapshotDataDir(() => {
     const scope = 'context-snapshot:scheduler-status';

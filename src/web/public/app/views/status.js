@@ -15,9 +15,10 @@ const SNAPSHOTS = [
 
 const YES_NO = { yes: '正常', no: '連不到' };
 
-function describeModelHealth(raw) {
-  if (!raw) return '尚未檢查';
-  return raw.includes('✅') ? '正常' : raw;
+/** 尚未檢查不是問題，不標成紅色。 */
+export function describeModelHealth(raw) {
+  const text = !raw ? '尚未檢查' : raw.includes('✅') ? '正常' : raw;
+  return { text, bad: text !== '正常' && !text.startsWith('尚未檢查') };
 }
 
 export function mountStatusView(container, { services }) {
@@ -52,7 +53,7 @@ export function mountStatusView(container, { services }) {
     const memoriaState = YES_NO[memoria.endpoint_reachable] ?? '不明';
     const rows = [
       ['目前模型', provider.model ?? '不明'],
-      ['模型健康檢查', health, health !== '正常' && health !== '尚未檢查'],
+      ['模型健康檢查', health.text, health.bad],
       ['啟用中的排程', `${scheduler.activeSchedules ?? 0} 個`],
       ['AI 執行成功率', runnerSuccessRate(runner) === null ? '還沒有紀錄' : runner.success_rate],
       ['長期記憶服務', memoriaState, memoriaState === '連不到'],
