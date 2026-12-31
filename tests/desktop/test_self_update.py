@@ -276,7 +276,7 @@ class UpdateAppTest(CoreCase):
         self.assert_not_updated("連不到 GitHub")
 
     def test_version_that_cannot_run_here(self):
-        app = self.newer / "telenexus_desktop" / "app.py"
+        app = self.newer / "telenexus_desktop" / "theme.py"
         app.write_text(app.read_text().replace('gi.require_version("Adw", "1")', 'gi.require_version("Adw", "99")'))
         self.server.publish(self.newer)
         self.assert_not_updated("無法執行這個版本", "sudo apt install python3-gi", "原因：")

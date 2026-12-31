@@ -175,7 +175,8 @@ if command == "inspect":
     done(json.dumps([
         {
             "Id": name,
-            "State": {"Status": box["state"], "Health": {"Status": box["health"]}},
+            "State": {"Status": box["state"], "Health": {"Status": box["health"]},
+                      "StartedAt": box.get("started", "2026-01-01T00:00:00.123456789Z")},
             "Config": {"Image": box["image"], "Env": ["TELEGRAM_TOKEN=secret"], "Labels": {
                 "com.docker.compose.service": name,
                 "com.docker.compose.project.working_dir": state["working_dir"]}},

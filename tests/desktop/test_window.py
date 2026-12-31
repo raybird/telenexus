@@ -1,4 +1,4 @@
-"""issue 0035 SCN-002～009、issue 0036 SCN-004～007：實際開視窗操作。沒有 GTK 或螢幕時略過。
+"""issue 0035 SCN-002～009、issue 0036 SCN-004～007、issue 0037 SCN-001～006：實際開視窗操作。沒有 GTK 或螢幕時略過。
 
     xvfb-run -a dbus-run-session -- /usr/bin/python3 -B -m unittest discover -s tests/desktop -p test_window.py
 設定 SHOTS=<目錄> 會把每個畫面存成 PNG。
@@ -6,24 +6,27 @@
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from support import NEW, OLD, SERVICES, DesktopCase
+from support import NEW, OLD, ROOT, SERVICES, DesktopCase
 from telenexus_desktop import installer, launch, progress, releases, worker
 from telenexus_desktop.shell import OperationError
+from telenexus_desktop.upgrade import STEPS
 
 try:
     import gi
 
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
-    from gi.repository import Adw, GLib, Gtk
+    from gi.repository import Adw, GLib, Gtk, Pango
 
     if not Gtk.init_check():
         raise ImportError("沒有螢幕")
@@ -31,6 +34,7 @@ except (ImportError, ValueError) as error:
     raise unittest.SkipTest(f"無法開視窗：{error}") from error
 
 from telenexus_desktop import app as desktop  # noqa: E402
+from telenexus_desktop import theme  # noqa: E402
 
 from test_self_update import NEWER, CoreCase, ReleaseServer, make_source, tree  # noqa: E402
 
@@ -75,13 +79,28 @@ class WindowTest(DesktopCase):
     def until(self, condition, timeout=20.0):
         end = time.monotonic() + timeout
         while not condition():
-            self.assertLess(time.monotonic(), end, f"等不到；畫面文字：{self.texts()}；{self.window.op_detail_text.get_label()}")
+            self.assertLess(time.monotonic(), end, f"等不到；畫面文字：{self.texts()}；{self.details()}")
             self.settle(0.02)
 
     def open(self) -> None:
         self.app.activate()
         self.window = self.app.get_active_window()
-        self.until(lambda: self.window.stack.get_visible_child_name() != "loading")
+        self.until(lambda: self.window.overview.get_visible_child_name() != "loading")
+
+    def go(self, page: str) -> None:
+        """從側欄切換頁面。"""
+        titles = [title for title, _icon in desktop.PAGES.values()]
+        self.window.navigation.select_row(self.window.navigation.get_row_at_index(titles.index(page)))
+        pages = self.window.pages
+        self.settle(0.05)  # 切換的動畫下一格才開始
+        self.until(lambda: not pages.get_transition_running())
+        self.until(lambda: not any(page.get_mapped() for page in pages if page is not pages.get_visible_child()))
+
+    def details(self) -> list[str]:
+        return [page.operation.detail_text.get_label() for page in (self.window.overview, self.window.updates)]
+
+    def operating(self, page: str) -> bool:
+        return getattr(self.window, page).get_visible_child_name() == "operation"
 
     def widgets(self, root=None):
         root = root or self.window
@@ -98,8 +117,12 @@ class WindowTest(DesktopCase):
     def sees(self, text: str) -> bool:
         return any(text in found for found in self.texts())
 
+    def button_text(self, button: Gtk.Button) -> str:
+        labels = [w.get_label() for w in self.widgets(button) if isinstance(w, Gtk.Label)]
+        return (button.get_label() or "".join(labels)).replace("_", "")
+
     def press(self, text: str) -> None:
-        found = [w for w in self.widgets() if isinstance(w, Gtk.Button) and (w.get_label() or "").replace("_", "") == text]
+        found = [w for w in self.widgets() if isinstance(w, Gtk.Button) and self.button_text(w) == text]
         self.assertEqual(len(found), 1, f"找不到按鈕 {text}：{self.texts()}")
         self.assertTrue(found[0].is_sensitive(), text)
         found[0].emit("clicked")
@@ -132,14 +155,14 @@ class WindowTest(DesktopCase):
         for name in SERVICES:
             self.set_box(name, state="exited")
         self.until(lambda: self.sees("服務已停止"))
-        self.assertFalse(self.window.console.is_sensitive())
+        self.assertFalse(self.window.overview.console.get_visible())
         self.shot("3-已停止")
 
     def test_problem_explains_what_to_do_and_recovers(self):
         self.set_state(fail={"version": "permission denied while trying to connect"})
         self.open()
         self.assertTrue(self.sees("無法管理 TeleNexus") and self.sees("docker"))
-        self.assertEqual(self.window.get_focus(), self.window.retry)
+        self.assertEqual(self.window.get_focus(), self.window.overview.retry)
         self.shot("4-沒有權限")
         self.set_state(fail={})
         self.press("重試")
@@ -148,8 +171,8 @@ class WindowTest(DesktopCase):
     def test_stop_without_work_needs_no_confirmation(self):
         self.open()
         self.press("停止")
-        self.until(lambda: self.window.stack.get_visible_child_name() == "operation")
-        self.until(lambda: self.window.stack.get_visible_child_name() == "main")
+        self.until(lambda: self.operating("overview"))
+        self.until(lambda: self.window.overview.get_visible_child_name() == "main")
         self.assertEqual(self.launches, [("stop", None, False)])
         self.assertTrue(self.sees("資料都保留著"))
         self.assertTrue(self.sees("服務已停止"), "離開進度後不能先顯示操作前的舊狀態")
@@ -180,12 +203,14 @@ class WindowTest(DesktopCase):
     def offer(self):
         notes = "## 2.46.0 — 2027-01-02\n\n- 主控台的對話可以搜尋。\n- 修正排程名稱顯示不完整。"
         self.patch(mock.patch.object(releases, "check_update", lambda current: releases.Update(current, NEW, notes)))
+        self.go("更新與備份")
         self.press("檢查更新")
         return self.dialog()
 
     def test_upgrade_shows_steps_and_survives_closing_the_window(self):
-        self.set_state(work={"telenexus": [[0, 0], [1, 0]], "agent-runner": [[0, 0]]})
         self.open()
+        self.until(lambda: self.sees("沒有排隊的工作"))  # 總覽先查過一次，之後的回答才會依序給確認與升級
+        self.set_state(work={"telenexus": [[0, 0], [1, 0]], "agent-runner": [[0, 0]]})
         dialog = self.offer()
         self.assertEqual(dialog.get_default_response(), "cancel")
         self.assertTrue(self.sees("主控台的對話可以搜尋"))
@@ -225,13 +250,14 @@ class WindowTest(DesktopCase):
         self.open()
         self.press("啟動")
         self.until(lambda: self.sees("啟動服務失敗"))
-        self.assertTrue(self.window.op_detail.get_visible())
-        self.assertIn("port is already allocated", self.window.op_detail_text.get_label())
+        self.assertTrue(self.window.overview.operation.detail.get_visible())
+        self.assertIn("port is already allocated", self.details()[0])
         self.press("完成")
         self.until(lambda: self.sees("服務已停止"))
 
     def test_latest_version_and_offline(self):
         self.open()
+        self.go("更新與備份")
         with mock.patch.object(releases, "check_update", side_effect=OperationError("連不到 GitHub。")):
             self.press("檢查更新")
             self.assertEqual(self.dialog().get_heading(), "無法檢查更新")
@@ -264,13 +290,13 @@ class WindowTest(DesktopCase):
 
     def test_every_icon_exists_in_the_standard_theme(self):
         self.open()
-        source = Path(desktop.__file__).read_text()
+        source = "".join(path.read_text() for path in Path(desktop.__file__).parent.glob("*.py"))
         names = set(re.findall(r'"([a-z]+(?:-[a-z]+)*-symbolic)"', source))
         self.assertGreater(len(names), 5)
-        for theme in ("Adwaita", "Yaru"):
-            icons = Gtk.IconTheme(theme_name=theme)
-            for name in names if Path("/usr/share/icons", theme).exists() else ():
-                self.assertTrue(icons.has_icon(name), f"{theme} 沒有 {name}")
+        icons = Gtk.IconTheme(theme_name=theme.ICON_THEME)
+        for name in names:
+            self.assertTrue(icons.has_icon(name), f"沒有 {name}")
+        self.assertEqual(Gtk.Settings.get_default().get_property("gtk-icon-theme-name"), theme.ICON_THEME)
 
     def test_release_notes_are_readable_text(self):
         text = desktop.plain_notes("## 2.46.0\n\n- **新** `x` 見 [說明](https://a.b)\n  - 子項")
@@ -315,12 +341,13 @@ class SelfUpdateTest(WindowTest):
     def test_banner_updates_only_the_app_and_restarts(self):
         self.open()
         self.wait_banner()
+        self.go("更新與備份")
         self.assertIn(OLD, self.texts())
         self.assertTrue(self.sees("桌面程式版本"))
         self.settle(0.5)
         self.shot("13-桌面程式有新版")
         self.press("更新")
-        self.until(lambda: self.window.stack.get_visible_child_name() == "operation")
+        self.until(lambda: self.operating("updates"))
         self.until(lambda: not self.window.banner.get_revealed())
         self.until(lambda: self.restart.called)
         self.restart.assert_called_once_with(upgrade=False)
@@ -442,13 +469,302 @@ class SelfUpdateTest(WindowTest):
                 self.settle(1.5)
                 self.assertEqual(self.actions(), [])
                 self.press("完成")
-                self.until(lambda: self.sees("服務正常執行中"))
+                self.until(lambda: self.window.updates.check.is_sensitive())
         self.until(lambda: self.sees("升級完成"))
         self.assertEqual([item[0] for item in self.launches], ["update-app", "update-app", "upgrade"])
 
 
+class LookTest(WindowTest):
+    """issue 0037：外觀、總覽的資訊、備份清單與切換頁面。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.manager = Adw.StyleManager.get_default()
+        self.addCleanup(self.manager.set_color_scheme, Adw.ColorScheme.DEFAULT)
+
+    def stat(self, name: str) -> tuple[str, str]:
+        stat = getattr(self.window.overview, name)
+        return stat.value.get_label(), stat.note.get_label().strip()
+
+    def seconds_ago(self, seconds: float) -> str:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - seconds))
+
+    def controls(self) -> dict[str, bool]:
+        """會開始操作的按鈕現在能不能按。"""
+        found = {name: button.is_sensitive() for name, button in self.window.overview.buttons.items()}
+        return {**found, "check": self.window.updates.check.is_sensitive()}
+
+    # --- SCN-001 ----------------------------------------------------------
+
+    def test_colors_match_the_web_console(self):
+        css = (ROOT / "src/web/public/app/styles.css").read_text()
+        web = dict(re.findall(r"--([\w-]+): light-dark\((#\w+, #\w+)\)", css))
+        self.assertGreater(len(web), 10)
+        for name, pair in theme.PALETTE.items():
+            if name not in ("ok", "ok-soft", "warn"):  # Web Console 沒有這三種
+                self.assertEqual(", ".join(pair), web[name], name)
+        self.assertIn(theme.PALETTE["accent"][0], theme.LOGO_FILE.read_text())
+
+    def test_text_contrast(self):
+        def luminance(color):
+            parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+            linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts]
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+        surfaces = ("bg", "surface", "surface-2", "accent-soft")
+        pairs = [(text, back) for text in ("text", "muted", "accent") for back in surfaces]
+        pairs += [(tone, back) for tone in ("ok", "warn", "danger") for back in ("bg", "surface", f"{tone}-soft")]
+        pairs += [("on-accent", "accent"), ("on-danger", "danger")]
+        for dark in (False, True):
+            for text, back in pairs:
+                high, low = sorted((luminance(theme.PALETTE[name][dark]) for name in (text, back)), reverse=True)
+                self.assertGreaterEqual((high + 0.05) / (low + 0.05), 4.5, f"{text} 在 {back} 上，深色 {dark}")
+
+    def test_own_colors_in_light_and_dark(self):
+        self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
+        self.open()
+        for scheme, dark in ((Adw.ColorScheme.FORCE_DARK, True), (Adw.ColorScheme.FORCE_LIGHT, False)):
+            self.manager.set_color_scheme(scheme)
+            self.settle(0.5)
+            self.go("更新與備份")
+            about = next(w for w in self.widgets() if isinstance(w, Gtk.Label) and "之後新增的對話" in w.get_label())
+            self.go("總覽")
+            for widget, name in ((self.window.overview.console, "on-accent"), (about, "muted"), (self.window.overview.explain, "muted")):
+                color = widget.get_color()
+                shown = "#" + "".join(f"{round(value * 255):02x}" for value in (color.red, color.green, color.blue))
+                self.assertEqual(shown, theme.PALETTE[name][dark])
+            self.shot(f"20-總覽{'深色' if dark else '淺色'}")
+            self.go("更新與備份")
+            self.shot(f"21-更新與備份{'深色' if dark else '淺色'}")
+            self.go("總覽")
+
+    def test_punctuation_uses_the_same_font_as_the_text(self):
+        """系統語系是英文時也一樣；英數字後面的標點最容易取錯。"""
+        self.open()
+        context = self.window.overview.explain.get_pango_context()
+        layout = Pango.Layout(context)
+        layout.set_text("版本 v2.45.0，會先下載。Telegram、排程「好」；完成：是", -1)
+        families, item = set(), layout.get_iter()
+        while True:
+            run = item.get_run_readonly()
+            if run:
+                family = run.item.analysis.font.describe().get_family()
+                text = layout.get_text().encode()[run.item.offset : run.item.offset + run.item.length].decode()
+                if re.search(r"[，。、「」；：\u4e00-\u9fff]", text):
+                    families.add(family)
+            if not item.next_run():
+                break
+        self.assertEqual(len(families), 1, families)
+        self.assertRegex(families.pop(), "TC|HK")
+
+    # --- SCN-002、003 ------------------------------------------------------
+
+    def test_overview_shows_what_is_going_on(self):
+        for name in SERVICES:
+            self.set_box(name, started=self.seconds_ago(3 * 86400))
+        self.set_box("memoria", started=self.seconds_ago(2 * 3600 + 60))
+        self.set_state(work={"telenexus": [[2, 1]], "agent-runner": [[1, 0]]})
+        (self.path / "data/ai-config.override.yaml").write_text("model: nvidia/z-ai/glm-5.3-flash\n")
+        self.make_backup(f"{datetime.now():%Y%m%d}-000000-v2.44.0-to-v2.45.0")
+        (self.make_backup("20991231-000000-v2.45.0-to-v2.46.0") / "restore.sh").unlink()  # 不完整的不能當成最近的備份
+        self.open()
+        self.until(lambda: self.stat("work") == ("2", "另有 1 個排隊中"))
+        self.assertTrue(self.sees("4 個服務都正常，已持續執行 2 小時"))
+        self.assertEqual(self.stat("model"), ("glm-5.3-flash", "nvidia/z-ai"))
+        self.assertEqual(self.stat("backup"), ("今天 00:00", "升級前自動建立"))
+        self.assertEqual(self.texts().count("3 天"), 3)
+        self.assertTrue(self.sees("保存與搜尋過去的對話"))
+
+    def test_unreadable_information_is_not_guessed(self):
+        self.set_state(work={"telenexus": [None], "agent-runner": [None]})
+        (self.path / "ai-config.yaml").unlink()
+        (self.path / "ai-config.yaml").mkdir()
+        (self.path / "backups").write_text("不是資料夾")
+        for name in SERVICES:
+            self.set_box(name, started="")
+        self.open()
+        self.until(lambda: self.stat("work")[0] == "無法取得")
+        self.assertEqual((self.stat("model")[0], self.stat("backup")[0]), ("無法取得", "無法取得"))
+        self.assertTrue(self.sees("服務正常執行中") and self.sees("4 個服務都正常"))
+        self.assertFalse(self.sees("已持續執行"))
+        self.assertTrue(self.window.overview.console.is_sensitive())
+        self.go("更新與備份")
+        self.assertTrue(self.sees("讀不到備份資料夾") and self.sees(OLD))
+
+    def test_main_button_is_what_is_needed_now(self):
+        self.open()
+
+        def main_button():
+            overview = self.window.overview
+            buttons = {**overview.buttons, "console": overview.console}
+            return [name for name, item in buttons.items() if item.get_visible() and item.has_css_class("suggested-action")]
+
+        self.assertEqual(main_button(), ["console"])
+        self.set_box("memoria", health="unhealthy")
+        self.until(lambda: self.sees("長期記憶異常，相關功能可能無法使用"))
+        self.assertEqual(main_button(), ["restart"])
+        self.assertFalse(self.window.overview.buttons["start"].get_visible())
+        self.set_box("memoria", state="exited")
+        self.until(lambda: self.sees("長期記憶已停止"))
+        self.assertEqual(main_button(), ["start"])
+        self.set_box("memoria", state="running", health="starting")
+        self.until(lambda: self.sees("服務啟動中"))
+        self.assertEqual(main_button(), ["console"])
+        for name in SERVICES:
+            self.set_box(name, state="exited")
+        self.until(lambda: self.sees("訊息與排程目前不會處理"))
+        self.assertEqual(main_button(), ["start"])
+        self.assertEqual(self.stat("work"), ("—", "服務停止中"))
+
+    def test_updates_page_works_without_docker(self):
+        self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
+        self.set_state(fail={"version": "Cannot connect to the Docker daemon"})
+        self.open()
+        self.assertTrue(self.sees("連不到 Docker"))
+        self.go("更新與備份")
+        self.assertTrue(self.sees("3月1日 08:00") or self.sees("2026-03-01 08:00"))
+        self.assertFalse(self.window.updates.check.is_sensitive())
+
+    # --- SCN-004、005 ------------------------------------------------------
+
+    def test_backups_can_be_opened_and_copied(self):
+        good = self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
+        (self.make_backup("20260201-080000-v2.44.0-to-v2.45.0") / "manifest.json").unlink()
+        self.open()
+        self.go("更新與備份")
+        self.assertTrue(self.sees("v2.45.0 升級到 v2.46.0 之前") and self.sees("不完整，不能用來退回"))
+        self.assertTrue(self.sees("之後新增的對話、記憶與排程會消失"))
+        tips = {w.get_tooltip_text(): w for w in self.widgets() if isinstance(w, Gtk.Button) and w.get_tooltip_text()}
+        copies = [button for text, button in tips.items() if text.startswith("複製退回")]
+        self.assertEqual(len(copies), 1, "不完整的備份不提供退回命令")
+        copies[0].emit("clicked")
+        copied = []
+        self.window.get_clipboard().read_text_async(None, lambda board, result: copied.append(board.read_text_finish(result)))
+        self.until(lambda: copied)
+        self.assertEqual(copied[0], f"bash '{good}/restore.sh'")
+        with mock.patch.object(desktop.Gtk, "FileLauncher") as launcher:
+            next(button for text, button in tips.items() if text.startswith("開啟")).emit("clicked")
+        self.assertEqual(launcher.call_args.kwargs["file"].get_path(), str(good))
+
+    def test_other_pages_stay_available_during_an_upgrade(self):
+        self.open()
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "upgrade", STEPS, from_version=OLD, to_version=NEW)
+            running.step("check")
+            running.step("download")
+            self.until(lambda: self.sees("第 2 步，共 8 步 · 服務照常執行"))
+            self.go("總覽")
+            self.assertTrue(self.sees("升級進行中") and self.sees("主服務"))
+            self.assertEqual(self.stat("work")[0], "—", "不留下升級前的數字")
+            self.assertEqual(set(self.controls().values()), {False})
+            running.step("stop")
+            running.step("backup")
+            self.set_box("memoria", state="exited")
+            self.until(lambda: self.sees("第 5 步，共 8 步 · 服務暫停中") and self.sees("已停止"))
+            self.shot("22-升級中的總覽")
+            self.set_state(fail={"config": "empty compose file"})  # 正在換部署檔
+            self.settle(2.5)
+            self.assertTrue(self.sees("升級進行中"), "途中讀不到狀態不能變成錯誤畫面")
+            self.set_state(fail={})
+            self.press("查看進度")
+            self.until(lambda: self.sees("可以關閉視窗"))
+            self.go("總覽")
+            running.finish(False, "備份失敗。")
+        self.until(lambda: self.sees("升級失敗"))
+        self.assertTrue(self.sees("停在第 5 步，共 8 步：備份設定與資料"))
+        self.assertEqual(set(self.controls().values()), {False}, "結果看過之後才能開始下一個操作")
+        self.press("查看結果")
+        self.until(lambda: self.sees("備份失敗。"))
+        self.press("完成")
+        self.until(lambda: self.window.updates.check.is_sensitive())
+        self.go("總覽")
+        self.until(lambda: self.sees("部分服務異常"))
+        self.assertEqual(set(self.controls().values()), {True})
+
+    def test_updates_wait_for_a_running_stop(self):
+        self.open()
+        with progress.operation_lock(self.path):
+            running = progress.Progress(self.path, "stop", [("check", "檢查部署"), ("stop", "停止服務")])
+            running.step("stop")
+            self.until(lambda: self.sees("第 2 步，共 2 步 · 正在停止服務"))
+            self.go("更新與備份")
+            self.assertEqual(set(self.controls().values()), {False})
+            running.finish(True, "好了")
+        self.until(lambda: self.window.updates.check.is_sensitive())
+        self.assertEqual(self.window.pages.get_visible_child_name(), "updates", "不把使用者拉回總覽")
+
+    def test_step_times_and_old_progress_files(self):
+        with progress.operation_lock(self.path):
+            done = progress.Progress(self.path, "upgrade", STEPS, from_version=OLD, to_version=NEW)
+        for step in done.data["steps"]:
+            step.update(state="done", started=1000, finished=1174.4)
+        done.data["steps"][0] = {"id": "check", "title": "檢查部署與版本", "state": "done"}  # v2.47.0 寫的沒有時間
+        done.finish(True, "好了")
+        self.open()
+        self.until(lambda: self.sees("升級完成"))
+        self.assertEqual(self.texts().count("2 分 54 秒"), len(STEPS) - 1)
+
+    # --- SCN-006 ----------------------------------------------------------
+
+    def test_every_page_fits_the_smallest_window(self):
+        self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
+        self.open()
+        self.until(lambda: self.sees("沒有排隊的工作"))
+        settings = Gtk.Settings.get_default()
+        dpi = settings.get_property("gtk-xft-dpi")
+        self.addCleanup(settings.set_property, "gtk-xft-dpi", dpi)
+        for width, scale in ((360, 1), (600, 1), (760, 1), (560, 1.5), (1000, 1.5)):
+            settings.set_property("gtk-xft-dpi", int(96 * 1024 * scale))
+            self.window.set_default_size(width, 600)
+            self.settle(0.6)
+            self.assertLessEqual(self.window.get_width(), width)
+            for title in ("總覽", "更新與備份"):
+                self.go(title)
+                self.window.split.set_show_content(True)
+                self.settle(0.3)
+                page = self.window.pages
+                for widget in self.widgets(page):
+                    if not isinstance(widget, (Gtk.Label, Gtk.Button, Gtk.Box, Adw.ActionRow)):
+                        continue  # 捲軸的裝飾會超出一點
+                    ok, bounds = widget.compute_bounds(self.window)  # 頁面本身也會被撐大，所以和視窗比
+                    if ok and bounds.get_width():
+                        self.assertGreaterEqual(bounds.get_x(), -1, (width, scale, widget))
+                        self.assertLessEqual(bounds.get_x() + bounds.get_width(), self.window.get_width() + 1, (width, scale, widget))
+                self.shot(f"23-{title}-{width}-{scale}")
+        settings.set_property("gtk-xft-dpi", dpi)
+        self.window.set_default_size(400, 600)
+        self.settle(0.6)
+        self.assertTrue(self.window.split.get_collapsed())
+        self.window.split.set_show_content(False)  # 返回鍵
+        self.settle(0.5)
+        self.assertTrue(self.sees("更新與備份"))
+        self.window.navigation.get_row_at_index(1).activate()
+        self.until(lambda: self.window.split.get_show_content() and self.sees("服務版本"))
+
+    def describe(self, widget) -> str:
+        return f"{type(widget).__name__}:{self.button_text(widget) or widget.get_tooltip_text() if isinstance(widget, Gtk.Button) else widget.get_name()}"
+
+    def test_keyboard_reaches_everything_and_buttons_have_names(self):
+        self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
+        self.open()
+        for title, expected in (("總覽", {"重新啟動", "停止", "開啟主控台"}), ("更新與備份", {"檢查更新"})):
+            self.go(title)
+            self.window.set_focus(None)
+            reached = []
+            while self.window.child_focus(Gtk.DirectionType.TAB_FORWARD) and self.window.get_focus() not in reached:
+                reached.append(self.window.get_focus())
+            self.assertEqual(self.window.content.get_title(), title, "Tab 不能切換頁面")
+            controls = [w for w in self.widgets(self.window.pages) if isinstance(w, Gtk.Button) or (isinstance(w, Adw.ActionRow) and w.get_activatable())]
+            self.assertGreaterEqual({self.button_text(w) for w in controls if isinstance(w, Gtk.Button)}, expected)
+            for control in controls:
+                self.assertIn(control, reached, f"{title}：Tab 到不了 {self.describe(control)}；{[self.describe(w) for w in reached]}")
+                if isinstance(control, Gtk.Button):
+                    self.assertTrue(self.button_text(control) or control.get_tooltip_text())
+
+
 for name in [name for name in dir(WindowTest) if name.startswith("test_")]:
-    setattr(SelfUpdateTest, name, None)  # 只借用操作視窗的方法，不重跑原本的案例
+    for borrower in (SelfUpdateTest, LookTest):
+        setattr(borrower, name, None)  # 只借用操作視窗的方法，不重跑原本的案例
 
 
 class RestartTest(CoreCase):
@@ -500,10 +816,11 @@ sys.exit(app.main())
         program = installer.app_dir() / "telenexus-desktop"
         env = {**os.environ, "https_proxy": "http://127.0.0.1:1"}  # 換成新版之後不連到真的 GitHub
         process = subprocess.Popen(
-            [sys.executable, "-B", "-c", self.DRIVER, str(program), url], env=env, stderr=subprocess.DEVNULL
-        )
+            [sys.executable, "-B", "-c", self.DRIVER, str(program), url], env=env, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )  # fmt: skip
         self.addCleanup(process.wait)
-        self.addCleanup(process.kill)
+        self.addCleanup(os.killpg, process.pid, signal.SIGKILL)  # 連同它正在執行的假 docker
 
         def owner() -> str:
             call = ["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/", "--method",

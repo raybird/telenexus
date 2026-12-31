@@ -106,7 +106,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in self.deployment.iterdir()), before)
 
     def test_missing_gtk_explains_and_leaves_nothing(self):
-        script = self.deployment / "desktop/telenexus_desktop/app.py"
+        script = self.deployment / "desktop/telenexus_desktop/theme.py"
         script.write_text(script.read_text().replace('gi.require_version("Adw", "1")', 'gi.require_version("Adw", "99")'))
         done = self.run_script()
         self.assertNotEqual(done.returncode, 0)

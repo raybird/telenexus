@@ -1,0 +1,126 @@
+/* 顏色由 theme.py 依淺色、深色提供，這裡只用變數。 */
+
+.brand {
+  font-size: 1.1em;
+  font-weight: 700;
+}
+.muted {
+  color: var(--tn-muted);
+}
+.small {
+  font-size: 0.9em;
+}
+.strong {
+  font-weight: 600;
+}
+.headline {
+  font-size: 1.5em;
+  font-weight: 700;
+}
+
+.tile {
+  background: var(--tn-surface);
+  border: 1px solid var(--tn-line);
+  border-radius: 14px;
+  padding: 18px;
+}
+.tile.stat {
+  padding: 13px 16px;
+}
+.stat .value {
+  font-size: 1.25em;
+  font-weight: 700;
+}
+list.boxed-list {
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--tn-line);
+}
+list.boxed-list > row {
+  border-color: var(--tn-line);
+}
+list.boxed-list > row.now {
+  background: var(--tn-accent-soft);
+}
+/* libadwaita 用半透明表示次要文字，對比不足 4.5:1；改用實色 */
+.dim-label,
+.dimmed,
+row .subtitle,
+row.property .title {
+  color: var(--tn-muted);
+  opacity: 1;
+}
+row.property .subtitle {
+  color: var(--tn-text);
+}
+
+.chip {
+  background: var(--tn-accent-soft);
+  color: var(--tn-accent);
+  border-radius: 10px;
+  padding: 9px;
+}
+.orb {
+  border-radius: 99px;
+  padding: 15px;
+}
+.pill-label {
+  border-radius: 99px;
+  padding: 3px 11px;
+  font-size: 0.88em;
+  font-weight: 600;
+}
+.tone-ok {
+  background: var(--tn-ok-soft);
+  color: var(--tn-ok);
+}
+.tone-warn {
+  background: var(--tn-warn-soft);
+  color: var(--tn-warn);
+}
+.tone-danger {
+  background: var(--tn-danger-soft);
+  color: var(--tn-danger);
+}
+.tone-busy {
+  background: var(--tn-accent-soft);
+  color: var(--tn-accent);
+}
+.tone-off {
+  background: var(--tn-surface-2);
+  color: var(--tn-muted);
+}
+
+button.action {
+  padding: 8px 18px;
+  border-radius: 10px;
+}
+button.action:not(.suggested-action) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--tn-control-line);
+}
+button.action:not(.suggested-action):hover {
+  background: var(--tn-surface-2);
+}
+
+.navigation-sidebar > row {
+  padding: 9px 12px;
+  border-radius: 9px;
+}
+.navigation-sidebar > row:selected {
+  background: var(--tn-accent-soft);
+  color: var(--tn-accent);
+  font-weight: 600;
+}
+
+banner > revealer > widget {
+  background: var(--tn-accent-soft);
+  color: var(--tn-accent);
+}
+
+progressbar > trough,
+progressbar > trough > progress {
+  min-height: 6px;
+}
+progressbar > trough {
+  background: var(--tn-line);
+}

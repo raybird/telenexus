@@ -100,15 +100,15 @@ class Progress:
         """把目前的步驟標成完成，開始下一個。"""
         for item in self.data["steps"]:
             if item["state"] == "running":
-                item["state"] = "done"
+                item.update(state="done", finished=time.time())
             if item["id"] == key:
-                item["state"] = "running"
+                item.update(state="running", started=time.time())
         self.update(message="")
 
     def finish(self, ok: bool, message: str, detail: str = "") -> None:
         for item in self.data["steps"]:
             if item["state"] == "running":
-                item["state"] = "done" if ok else "failed"
+                item.update(state="done" if ok else "failed", finished=time.time())
         self.update(status="succeeded" if ok else "failed", message=message, detail=detail, finished=time.time())
 
 

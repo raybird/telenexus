@@ -6,10 +6,12 @@ import subprocess
 import sys
 import time
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 from support import NEW, OLD, ROOT, SERVICES, TOKEN, DesktopCase, compose_text
 from telenexus_desktop import progress, releases, worker
+from telenexus_desktop.backups import list_backups
 from telenexus_desktop.deployment import Deployment, Problem
 from telenexus_desktop.shell import OperationError, Redactor
 
@@ -183,6 +185,84 @@ class OperationTest(DesktopCase):
         self.set_state(health_after_up={"agent-runner": "unhealthy"})
         self.assertFalse(worker.execute(self.path, "restart"))
         self.assertIn("AI 執行：異常", progress.read_progress(self.path)["message"])
+
+
+class OverviewDataTest(DesktopCase):
+    """issue 0037 SCN-002～005：總覽、備份清單與步驟時間讀的資料。"""
+
+    def test_model_in_effect(self):
+        override = self.path / "data" / "ai-config.override.yaml"
+        self.assertEqual(self.deployment.model(), "mock/a")
+        for text, model in (
+            ("model: nvidia/z-ai/glm-5.3-flash\n", "nvidia/z-ai/glm-5.3-flash"),
+            ('model: "opencode/big pickle" # 註解\n', "opencode/big pickle"),
+            ("other: 1\nmodel: 'a/b#c'\n", "a/b#c"),
+            ("model: a/b # 註解\r\n", "a/b"),
+            ("model:\n", "mock/a"), ("model: ''\n", "mock/a"), ("chat:\n  model: x/y\n", "mock/a"), ("# model: x/y\n", "mock/a"),
+        ):  # fmt: skip
+            override.write_text(text, newline="")
+            self.assertEqual(self.deployment.model(), model, text)
+        (self.path / "ai-config.yaml").unlink()
+        self.assertEqual(self.deployment.model(), "")
+        override.unlink()
+        override.mkdir()
+        with self.assertRaises(OperationError):
+            self.deployment.model()
+
+    def test_running_since(self):
+        self.set_box("memoria", started="2026-05-01T08:00:00.5+08:00")
+        status = self.deployment.status()
+        self.assertEqual(status.started, datetime(2026, 5, 1, 0, 0, 0, 500000, timezone.utc).timestamp())
+        self.assertEqual(status.services[0].container.started, datetime(2026, 1, 1, 0, 0, 0, 123456, timezone.utc).timestamp())
+        for value in ("0001-01-01T00:00:00Z", "", "壞掉"):
+            self.set_box("memoria", started=value)
+            self.assertIsNone(self.deployment.status().started, value)
+        self.set_box("memoria", state="exited", started="2026-05-01T08:00:00Z")
+        self.assertIsNone(self.deployment.status().services[2].container.started, "停止之後不是執行時間")
+
+    def test_backups(self):
+        self.assertEqual(list_backups(self.path), [])
+        old = self.make_backup("20260101-080000-v2.44.0-to-v2.45.0")
+        new = self.make_backup("20260301-080000-v2.45.0-to-v2.46.0")
+        for name in ("mine", "20269999-999999-v2.44.0-to-v2.45.0"):
+            self.make_backup(name)
+        (self.path / "backups" / "20260101-080000-v1.0.0-to-v1.0.1").write_text("不是資料夾")
+        found = list_backups(self.path)
+        self.assertEqual([backup.path for backup in found], [new, old])
+        self.assertEqual((found[0].from_version, found[0].to_version, found[0].complete), ("v2.45.0", "v2.46.0", True))
+        self.assertEqual(found[0].size, sum(file.stat().st_size for file in new.iterdir()))
+        done = subprocess.run(["bash", "-c", f"set -- {found[0].restore_command}; echo $#; echo \"$2\""], capture_output=True, text=True)
+        self.assertEqual(done.stdout.splitlines(), ["2", str(new / "restore.sh")])
+
+    def test_incomplete_backup_is_marked(self):
+        breakages = {
+            "少了檔案": lambda path: (path / "memoria_data.tar.gz").unlink(),
+            "寫到一半": lambda path: (path / "files.tar.gz").write_text("fi"),
+            "沒有退回腳本": lambda path: (path / "restore.sh").unlink(),
+            "沒有通過檢查": lambda path: (path / "manifest.json").unlink(),
+            "清單壞掉": lambda path: (path / "manifest.json").write_text("[]"),
+            "清單是空的": lambda path: (path / "manifest.json").write_text('{"files": {}}'),
+        }
+        for number, (name, damage) in enumerate(breakages.items()):
+            path = self.make_backup(f"2026010{number}-080000-v2.44.0-to-v2.45.0" if number else "20260110-080000-v2.44.0-to-v2.45.0")
+            damage(path)
+            with self.subTest(name):
+                self.assertFalse(next(backup for backup in list_backups(self.path) if backup.path == path).complete)
+
+    @unittest.skipIf(os.geteuid() == 0, "root 讀得到所有檔案")
+    def test_unreadable_backups_are_an_error(self):
+        folder = self.path / "backups"
+        folder.mkdir()
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        with self.assertRaises(OperationError):
+            list_backups(self.path)
+
+    def test_steps_record_their_time(self):
+        before = time.time()
+        self.assertTrue(worker.execute(self.path, "restart"))
+        for step in progress.read_progress(self.path)["steps"]:
+            self.assertTrue(before <= step["started"] <= step["finished"] <= time.time(), step)
 
 
 class LockTest(DesktopCase):

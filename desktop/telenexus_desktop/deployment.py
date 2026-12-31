@@ -6,6 +6,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from .shell import OperationError, run
@@ -46,6 +47,7 @@ class Container:
     image: str
     working_dir: str
     volumes: dict[str, str]  # 掛載位置 → volume 名稱
+    started: float | None = None  # 這次開始執行的時間
 
     @property
     def running(self) -> bool:
@@ -91,6 +93,12 @@ class Status:
         if all(box and box.state == "running" and box.health != "unhealthy" for box in boxes):
             return "starting"
         return "partial"
+
+    @property
+    def started(self) -> float | None:
+        """全部服務都在執行是從什麼時候開始的；有一個讀不到就不猜。"""
+        times = [service.container.started if service.container else None for service in self.services]
+        return max(times) if times and None not in times else None
 
 
 @dataclass(frozen=True)
@@ -203,6 +211,7 @@ class Deployment:
                     image=item["Config"]["Image"],
                     working_dir=labels.get("com.docker.compose.project.working_dir", ""),
                     volumes={m["Destination"]: m["Name"] for m in item.get("Mounts", []) if m.get("Type") == "volume"},
+                    started=_timestamp(state.get("StartedAt", "")) if state["Status"] == "running" else None,
                 )
             )
         return boxes
@@ -239,6 +248,21 @@ class Deployment:
         active = max((item[0] for item in known), default=0)
         pending = max((item[1] for item in known), default=0)
         return Work(known=None not in results or active + pending > 0, running=active, pending=pending)
+
+    def model(self) -> str:
+        """實際使用的模型；和服務端的 describeAiConfigModel() 相同，override 優先。沒有設定時是空字串。"""
+        for name in ("data/ai-config.override.yaml", "ai-config.yaml"):
+            try:
+                text = (self.path / name).read_text(encoding="utf-8")
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError) as error:
+                raise OperationError(f"無法讀取 {name}。", str(error)) from error
+            found = re.search(r"""^model:[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s#][^\n]*?))[ \t]*(?:[ \t]#.*)?$""", text, re.MULTILINE)
+            model = next((value for value in found.groups() if value), "").strip() if found else ""
+            if model:
+                return model
+        return ""
 
     def console_url(self) -> str:
         service = self.config()["services"]["telenexus"]
@@ -303,6 +327,15 @@ class Deployment:
             return self.compose("logs", "--no-color", "--tail", "20", *services, timeout=30)
         except OperationError as error:
             return error.detail
+
+
+def _timestamp(text: str) -> float | None:
+    """Docker 的時間有九位小數，datetime 只收六位；沒啟動過是 0001 年。"""
+    try:
+        moment = datetime.fromisoformat(re.sub(r"(\.\d{6})\d*", r"\1", text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment.timestamp() if moment.year > 2000 and moment.tzinfo else None
 
 
 def deployment_directories() -> list[Path]:

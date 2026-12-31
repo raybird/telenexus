@@ -3,37 +3,34 @@
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
-import gi
+from . import theme
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # isort: skip
 
-gi.require_version("Gtk", "4.0")
-gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
-
-from . import launch, releases  # noqa: E402
-from .config import load_deployment  # noqa: E402
-from .deployment import Deployment, Problem, Status, Work  # noqa: E402
-from .installer import is_installed_copy, running_version  # noqa: E402
-from .progress import TITLES, read_progress, state_dir  # noqa: E402
-from .shell import OperationError, Redactor  # noqa: E402
+from . import launch, releases
+from .backups import Backup, list_backups
+from .config import load_deployment
+from .deployment import Deployment, Problem, Status, Work
+from .installer import is_installed_copy, running_version
+from .operation import OperationView
+from .overview import Overview
+from .progress import TITLES, read_progress, state_dir
+from .shell import OperationError, Redactor
+from .updates import Updates
+from .widgets import HORIZONTAL, VERTICAL, box, icon, label, plain_notes
 
 APP_ID = "io.github.raybird.TeleNexus"
 VERSION = running_version()  # 啟動時就讀：更新之後，檔案已經是新版，這個程序還是舊版
 CAN_UPDATE = is_installed_copy()
 REFRESH_SECONDS = 5
-OVERALL = {
-    "running": ("服務正常執行中", "object-select-symbolic", "success"),
-    "starting": ("服務啟動中", "content-loading-symbolic", "accent"),
-    "partial": ("部分服務異常", "dialog-warning-symbolic", "warning"),
-    "stopped": ("服務已停止", "media-playback-stop-symbolic", "dim-label"),
-}
-STEP_ICONS = {"done": "object-select-symbolic", "failed": "dialog-error-symbolic", "waiting": "content-loading-symbolic"}
-STEP_TEXT = {"done": "完成", "failed": "失敗", "waiting": "等待中", "running": "進行中"}
+WORK_SECONDS = 30  # 要在容器裡執行命令才查得到，比讀狀態慢，所以不用每次都查
+PAGES = {"overview": ("總覽", "go-home-symbolic"), "updates": ("更新與備份", "software-update-available-symbolic")}
+ON_UPDATES = ("upgrade", "update-app")  # 在「更新與備份」顯示進度的操作，其他的在總覽
 
 
 def in_background(work, done) -> None:
@@ -51,66 +48,59 @@ def in_background(work, done) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
-def label(text: str = "", *classes: str, selectable: bool = False) -> Gtk.Label:
-    return Gtk.Label(label=text, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=selectable, css_classes=classes)
+@dataclass(frozen=True)
+class Snapshot:
+    """一次查到的內容。各自可能讀不到，不互相影響。"""
+
+    status: Status | None
+    error: OperationError | None
+    model: str | None
+    backups: list[Backup] | None
 
 
-def short_label(text: str, *classes: str) -> Gtk.Label:
-    return Gtk.Label(label=text, css_classes=classes)
+def read_snapshot(path: Path) -> Snapshot:
+    def attempt(read):
+        try:
+            return read(), None
+        except OperationError as error:
+            return None, error
 
+    def status() -> Status:
+        deployment.check()
+        return deployment.status()
 
-def plain_notes(markdown: str) -> str:
-    """更新紀錄是 Markdown；視窗只需要讀得順的純文字。"""
-    text = re.sub(r"^#+ +", "", markdown, flags=re.MULTILINE)
-    text = re.sub(r"^( *)[-*] +", r"\1• ", text, flags=re.MULTILINE)
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
-    return re.sub(r"\*\*|`", "", text)
-
-
-def replace_rows(box: Gtk.ListBox, rows: list[Gtk.Widget]) -> None:
-    box.remove_all()
-    for row in rows:
-        box.append(row)
+    deployment = Deployment(path)
+    return Snapshot(*attempt(status), attempt(deployment.model)[0], attempt(lambda: list_backups(path))[0])
 
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application, path: Path, check_upgrade: bool = False) -> None:
-        super().__init__(application=app, title="TeleNexus", default_width=480, default_height=680)
+        super().__init__(application=app, title="TeleNexus", default_width=1000, default_height=700)
         self.set_size_request(360, 420)
         self.path = path
         self.check_upgrade = check_upgrade  # 讀到狀態後接著確認升級服務
         self.status: Status | None = None
         self.launched: tuple | None = None  # （程序, 開始時間）：進度檔還沒換成這一次的
-        self.shown_operation: dict | None = None
+        self.shown_operation: dict | None = None  # 進行中，或結果還沒按「完成」的操作
+        self.confirming = False  # 正在確認能不能停止服務
+        self.checking = False  # 正在檢查更新
         self.refreshing = False
         self.epoch = 0  # 每次操作後加一；操作前就開始查的狀態已經過時
-        self.last_rows: list = []
+        self.work_due = True
         self.timers: list[int] = []
         self.app_update = ""  # 桌面程式可以更新到的版本
         self.pending_upgrade: releases.Update | None = None  # 更新桌面程式之後要接著升級
 
-        self.toasts = Adw.ToastOverlay()
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
-        for name, page in {
-            "loading": Adw.StatusPage(title="讀取狀態中", child=Adw.Spinner(width_request=48, height_request=48)),
-            "problem": self._problem_page(),
-            "main": self._main_page(),
-            "operation": self._operation_page(),
-        }.items():
-            self.stack.add_named(page, name)
-        self.toasts.set_child(self.stack)
-        view = Adw.ToolbarView(content=self.toasts)
-        view.add_top_bar(Adw.HeaderBar())
-        self.banner = Adw.Banner(button_label="更新")
-        self.banner.connect("button-clicked", lambda _b: self._update_app(self.app_update))
-        view.add_top_bar(self.banner)
-        self.stack.connect("notify::visible-child-name", lambda *_: self._show_banner())
-        self.set_content(view)
+        self.overview = Overview(self)
+        self.updates = Updates(self, path, VERSION)
+        self.set_content(self._layout())
         self.connect("close-request", self._on_close)
+        self.show_page("overview")
 
         self.timers = [
             GLib.timeout_add_seconds(1, self._tick, self.poll_progress),
             GLib.timeout_add_seconds(REFRESH_SECONDS, self._tick, self.refresh),
+            GLib.timeout_add_seconds(WORK_SECONDS, self._tick, self._look_at_work),
         ]
         self.poll_progress()  # 可能馬上就要換成新版並停掉計時器，所以放在它們之後
         self.refresh()
@@ -123,167 +113,135 @@ class Window(Adw.ApplicationWindow):
     def toast(self, text: str) -> None:
         self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text), timeout=6))
 
-    # --- 頁面 -------------------------------------------------------------
+    # --- 版面 -------------------------------------------------------------
 
-    @staticmethod
-    def _scrolled(child: Gtk.Widget) -> Gtk.Widget:
-        clamp = Adw.Clamp(child=child, maximum_size=560, margin_top=24, margin_bottom=24, margin_start=16, margin_end=16)
-        return Gtk.ScrolledWindow(child=clamp, hscrollbar_policy=Gtk.PolicyType.NEVER)
+    def _layout(self) -> Gtk.Widget:
+        self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.pages.add_named(self.overview, "overview")
+        self.pages.add_named(self.updates, "updates")
+        self.banner = Adw.Banner(button_label="更新")
+        self.banner.connect("button-clicked", lambda _b: self._update_app(self.app_update))
+        view = Adw.ToolbarView(content=self.pages)
+        view.add_top_bar(Adw.HeaderBar())
+        view.add_top_bar(self.banner)
+        self.content = Adw.NavigationPage(title="總覽", child=view)
+        self.split = Adw.NavigationSplitView(
+            sidebar=Adw.NavigationPage(title="TeleNexus", child=self._sidebar()), content=self.content,
+            min_sidebar_width=200, max_sidebar_width=230,
+        )  # fmt: skip
+        collapsed = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 800sp"))
+        collapsed.add_setter(self.split, "collapsed", True)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 620sp"))
+        narrow.add_setter(self.split, "collapsed", True)
+        for stacked in (self.overview.hero, self.overview.actions, self.overview.stats):
+            narrow.add_setter(stacked, "orientation", VERTICAL)
+        self.add_breakpoint(collapsed)
+        self.add_breakpoint(narrow)  # 兩個都符合時用後加的
+        self.toasts = Adw.ToastOverlay(child=self.split)
+        return self.toasts
 
-    def _problem_page(self) -> Gtk.Widget:
-        self.problem_text = label(selectable=True)
-        self.problem_detail = label("", "dim-label", "caption", "monospace", selectable=True)
-        self.retry = retry = Gtk.Button(label="重試", halign=Gtk.Align.CENTER, css_classes=["pill", "suggested-action"])
-        retry.connect("clicked", lambda _b: self.refresh())
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        for child in (self.problem_text, self.problem_detail, retry):
-            box.append(child)
-        self.problem = Adw.StatusPage(icon_name="dialog-warning-symbolic", child=box)
-        return self.problem
+    def _sidebar(self) -> Gtk.Widget:
+        logo = Gtk.Image(file=str(theme.LOGO_FILE), pixel_size=30, accessible_role=Gtk.AccessibleRole.PRESENTATION)
+        header = Adw.HeaderBar(show_title=False)
+        header.pack_start(box(HORIZONTAL, logo, Gtk.Label(label="TeleNexus", css_classes=["brand"]), spacing=10, margin_start=4))
+        self.navigation = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, css_classes=["navigation-sidebar"])
+        if self.navigation.find_property("tab-behavior"):  # GTK 4.18 起；Tab 直接到內容，不會經過每一列而切換頁面
+            self.navigation.set_tab_behavior(Gtk.ListTabBehavior.ITEM)
+        for title, icon_name in PAGES.values():
+            row = Gtk.ListBoxRow(child=box(HORIZONTAL, icon(icon_name), Gtk.Label(label=title), spacing=11))
+            row.update_property([Gtk.AccessibleProperty.LABEL], [title])
+            self.navigation.append(row)
+        self.navigation.connect("row-selected", lambda _l, row: row and self._select(list(PAGES)[row.get_index()]))
+        self.navigation.connect("row-activated", lambda _l, _r: self.split.set_show_content(True))
+        self.sidebar_version = label("", "muted", "small")
+        versions = box(VERTICAL, self.sidebar_version, label(f"桌面程式 {VERSION}" if VERSION else "", "muted", "small"), spacing=2)
+        view = Adw.ToolbarView(content=Gtk.ScrolledWindow(child=self.navigation, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        view.add_top_bar(header)
+        view.add_bottom_bar(box(VERTICAL, versions, margin_start=20, margin_end=12, margin_bottom=16))
+        return view
 
-    def _main_page(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
+    def show_page(self, name: str) -> None:
+        self.navigation.select_row(self.navigation.get_row_at_index(list(PAGES).index(name)))
+        self.split.set_show_content(True)
 
-        self.overall_icon = Gtk.Image(pixel_size=56, accessible_role=Gtk.AccessibleRole.PRESENTATION)
-        self.overall_title = label("", "title-1")
-        self.overall_version = label("", "dim-label")
-        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        for child in (self.overall_icon, self.overall_title, self.overall_version):
-            hero.append(child)
-        box.append(hero)
-
-        self.console = Gtk.Button(label="開啟主控台", halign=Gtk.Align.CENTER, css_classes=["pill", "suggested-action"])
-        self.console.connect("clicked", self._on_console)
-        box.append(self.console)
-
-        actions = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
-        self.buttons = {}
-        for operation, text in (("start", "啟動"), ("stop", "停止"), ("restart", "重新啟動")):
-            button = Gtk.Button(label=text)
-            button.connect("clicked", self._on_operation, operation)
-            actions.append(button)
-            self.buttons[operation] = button
-        box.append(actions)
-
-        services = Adw.PreferencesGroup(title="服務")
-        self.services = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
-        services.add(self.services)
-        box.append(services)
-
-        updates = Adw.PreferencesGroup(title="版本")
-        self.version_row = Adw.ActionRow(title="服務版本")
-        self.update_button = Gtk.Button(label="檢查更新", valign=Gtk.Align.CENTER)
-        self.update_button.connect("clicked", self._on_check_update)
-        self.version_row.add_suffix(self.update_button)
-        updates.add(self.version_row)
-        updates.add(Adw.ActionRow(title="桌面程式版本", subtitle=VERSION or "沒有版本資訊"))
-        folder = Adw.ActionRow(title="部署資料夾", subtitle=GLib.markup_escape_text(str(self.path)), activatable=True)
-        folder.add_suffix(Gtk.Image(icon_name="folder-open-symbolic", accessible_role=Gtk.AccessibleRole.PRESENTATION))
-        folder.connect("activated", lambda _r: self._open_folder(self.path))
-        updates.add(folder)
-        box.append(updates)
-        return self._scrolled(box)
-
-    def _operation_page(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        self.op_title = label("", "title-2")
-        self.op_message = label()
-        self.op_steps = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
-        self.op_restore = Adw.ActionRow(title="退回原本版本的命令", subtitle_selectable=True, css_classes=["property"])
-        copy = Gtk.Button(icon_name="edit-copy-symbolic", valign=Gtk.Align.CENTER, tooltip_text="複製命令", css_classes=["flat"])
-        copy.connect("clicked", self._on_copy_restore)
-        self.op_restore.add_suffix(copy)
-        self.op_backup = Adw.ActionRow(title="備份與紀錄", activatable=True, css_classes=["property"])
-        self.op_backup.add_suffix(Gtk.Image(icon_name="folder-open-symbolic", accessible_role=Gtk.AccessibleRole.PRESENTATION))
-        self.op_backup.connect("activated", lambda _r: self._open_folder(Path(self.shown_operation["backup"])))
-        self.op_files = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
-        self.op_files.append(self.op_restore)
-        self.op_files.append(self.op_backup)
-        self.op_detail_text = label("", "caption", "monospace", selectable=True)
-        self.op_detail_text.set_xalign(0)
-        self.op_detail = Gtk.Expander(label="詳細輸出", child=self.op_detail_text)
-        self.op_done = Gtk.Button(label="完成", halign=Gtk.Align.CENTER, css_classes=["pill", "suggested-action"])
-        self.op_done.connect("clicked", self._on_operation_seen)
-        for child in (
-            self.op_title, self.op_message, self.op_files, self.op_steps, self.op_detail, self.op_done
-        ):  # fmt: skip
-            box.append(child)
-        return self._scrolled(box)
+    def _select(self, name: str) -> None:
+        self.pages.set_visible_child_name(name)
+        self.content.set_title(PAGES[name][0])
 
     # --- 狀態 -------------------------------------------------------------
 
+    def _home(self, data: dict) -> Overview | Updates:
+        """這個操作的進度顯示在哪一頁。"""
+        return self.updates if data["operation"] in ON_UPDATES else self.overview
+
     @property
-    def operating(self) -> bool:
-        return self.stack.get_visible_child_name() == "operation"
+    def elsewhere(self) -> dict | None:
+        """總覽要提到、但進度不在總覽的操作。"""
+        data = self.shown_operation
+        return data if data and self._home(data) is self.updates else None
 
     def refresh(self) -> None:
-        if self.refreshing or self.operating:
+        if self.refreshing or (self.shown_operation and not self.elsewhere):
             return
         self.refreshing = True
-
-        def load() -> Status:
-            deployment = Deployment(self.path)
-            deployment.check()
-            return deployment.status()
-
         epoch = self.epoch
 
-        def done(status: Status | None, error: OperationError | None) -> None:
+        def done(snapshot: Snapshot | None, error: OperationError | None) -> None:
             if epoch == self.epoch:
                 self.refreshing = False
-                if not self.operating:
-                    self._show_status(status, error)
+                if not self.shown_operation or self.elsewhere:
+                    self._show_snapshot(snapshot or Snapshot(None, error, None, None))
 
-        in_background(load, done)
+        in_background(lambda: read_snapshot(self.path), done)
 
-    def _show_status(self, status: Status | None, error: OperationError | None) -> None:
+    def _show_snapshot(self, snapshot: Snapshot) -> None:
+        self.updates.show_backups(snapshot.backups)
+        self.overview.show_facts(snapshot.model, snapshot.backups)
+        status, error = snapshot.status, snapshot.error
         if error:
-            self.problem.set_title("無法管理 TeleNexus" if isinstance(error, Problem) else "讀取狀態失敗")
-            self.problem.set_description(GLib.markup_escape_text(error.message))
-            self.problem_text.set_label(getattr(error, "hint", "請稍後再試一次。"))
-            self.problem_detail.set_label(self._redacted(error.detail))
-            self.problem_detail.set_visible(bool(error.detail))
-            if self.stack.get_visible_child_name() != "problem":
-                self.stack.set_visible_child_name("problem")
-                self.retry.grab_focus()  # 否則焦點落在可選取的文字上，整段反白
-            return
-        self.status = status
-        title, icon, style = OVERALL[status.overall]
-        self.overall_title.set_label(title)
-        self.overall_icon.set_from_icon_name(icon)
-        self.overall_icon.set_css_classes([style])
-        version = status.version or "版本不明"
-        self.overall_version.set_label(f"TeleNexus {version}")
-        self.version_row.set_subtitle(version)
-        self.update_button.set_sensitive(status.version is not None)
-        stopped = status.overall == "stopped"
-        self.buttons["start"].set_visible(status.overall in ("stopped", "partial"))
-        self.buttons["stop"].set_visible(not stopped)
-        self.buttons["restart"].set_visible(not stopped)
-        self.console.set_sensitive(not stopped)
-        rows = [(service.title, service.summary, bool(service.container and service.container.ready)) for service in status.services]
-        if rows != self.last_rows:  # 沒有變化就不重建，避免打斷鍵盤焦點與螢幕閱讀器
-            self.last_rows = rows
-            replace_rows(self.services, [self._service_row(*row) for row in rows])
-        self.stack.set_visible_child_name("main")
-        if self.check_upgrade and status.version:
-            self.check_upgrade = False
-            self._on_check_update(self.update_button)
-
-    @staticmethod
-    def _service_row(title: str, summary: str, ready: bool) -> Gtk.Widget:
-        row = Adw.ActionRow(title=title)
-        if ready:
-            icon, style = "object-select-symbolic", "success"
-        elif summary == "啟動中":
-            icon, style = "content-loading-symbolic", "dim-label"
-        elif summary in ("已停止", "尚未建立", "尚未啟動"):
-            icon, style = "media-playback-stop-symbolic", "dim-label"
+            if self.elsewhere and self.elsewhere["operation"] == "upgrade" and self.elsewhere["status"] == "running":
+                return  # 升級途中會換掉部署檔與容器，短暫讀不到是正常的
+            self.status = None
+            self.overview.show_problem(
+                "無法管理 TeleNexus" if isinstance(error, Problem) else "讀取狀態失敗",
+                error.message, getattr(error, "hint", "請稍後再試一次。"), self._redacted(error.detail),
+            )  # fmt: skip
         else:
-            icon, style = "dialog-warning-symbolic", "warning"
-        row.add_suffix(short_label(summary, style))
-        row.add_suffix(Gtk.Image(icon_name=icon, css_classes=[style], accessible_role=Gtk.AccessibleRole.PRESENTATION))
-        return row
+            self.status = status
+            self.overview.show_status(status, self.elsewhere)
+        version = self.status.version if self.status else None
+        self.updates.show_version(version)
+        self.sidebar_version.set_label(f"TeleNexus {version or '版本不明'}")
+        self._update_controls()
+        if self.work_due:
+            self._look_at_work()
+        if self.check_upgrade and version:
+            self.check_upgrade = False
+            self.show_page("updates")
+            self.on_check_update()
+
+    def _look_at_work(self) -> None:
+        """只供顯示。停止或升級之前會重新查一次，不使用這個數字。"""
+        if not self.status or self.status.overall == "stopped" or self.shown_operation or self.is_suspended():
+            self.work_due = True  # 恢復之後馬上查，不等下一輪
+            return
+        self.work_due = False
+        epoch = self.epoch
+
+        def done(work: Work | None, _error: OperationError | None) -> None:
+            if epoch == self.epoch and self.status and self.status.overall != "stopped":
+                self.overview.show_work(work)
+
+        in_background(lambda: Deployment(self.path).work(), done)
+
+    def _update_controls(self) -> None:
+        """同一時間只能有一個操作；結果還沒看過時，也先看過再開始下一個。"""
+        free = not self.confirming and self.shown_operation is None
+        for widget in self.overview.buttons.values():
+            widget.set_sensitive(free)
+        self.updates.check.set_sensitive(free and not self.checking and bool(self.status and self.status.version))
+        self.banner.set_sensitive(free)
+        self.banner.set_revealed(bool(self.app_update) and self.shown_operation is None)
 
     # --- 操作進度 ----------------------------------------------------------
 
@@ -321,63 +279,37 @@ class Window(Adw.ApplicationWindow):
                 return
         if data and data["status"] == "succeeded" and data["operation"] != "upgrade":
             # 啟停成功看主畫面的狀態就夠了；失敗與升級的結果才需要停下來看
-            if self.operating:
+            if self.shown_operation:
                 self._mark_seen(data)
                 self._leave_operation()
                 self.toast(data["message"])
         elif data and (data["status"] == "running" or not self._is_seen(data)):
             self._show_operation(data)
-        elif self.operating and not self.launched:
+        elif self.shown_operation and not self.launched:
             self._leave_operation()
 
     def _show_operation(self, data: dict) -> None:
-        if data == self.shown_operation and self.operating:
+        if data == self.shown_operation:
             return
+        first = self.shown_operation is None or self.shown_operation["started"] != data["started"]
+        ended = data["status"] != "running" and (first or self.shown_operation["status"] == "running")
         self.shown_operation = data
-        running = data["status"] == "running"
-        succeeded = data["status"] == "succeeded"
-        suffix = {"running": "進行中", "succeeded": "完成", "failed": "失敗", "interrupted": "中斷"}[data["status"]]
-        versions = f"（{data['from_version']} → {data['to_version']}）" if data.get("to_version") else ""
-        self.op_title.set_label(f"{data['title']}{suffix}{versions}")
-        self.op_message.set_label(data["message"])
-        self.op_message.set_visible(bool(data["message"]))
-        self.op_message.set_css_classes([] if running or succeeded else ["error"])
-        replace_rows(self.op_steps, [self._step_row(step, running) for step in data["steps"]])
-        restore, backup = data.get("restore", ""), data.get("backup", "")
-        self.op_restore.set_subtitle(GLib.markup_escape_text(restore))
-        self.op_restore.set_visible(bool(restore))
-        self.op_backup.set_subtitle(GLib.markup_escape_text(backup))
-        self.op_backup.set_visible(bool(backup))
-        self.op_files.set_visible(bool(backup) and not running)
-        self.op_detail_text.set_label(data["detail"])
-        self.op_detail.set_visible(bool(data["detail"]))
-        self.op_done.set_visible(not running)
-        self.stack.set_visible_child_name("operation")
-        if not running:
-            self.op_done.grab_focus()
-
-    @staticmethod
-    def _step_row(step: dict, running: bool) -> Gtk.Widget:
-        state = step["state"]
-        row = Adw.ActionRow(title=step["title"])
-        text = STEP_TEXT[state] if running or state in ("done", "failed") else "沒有執行"
-        row.add_suffix(short_label(text, "dim-label"))
-        if state == "running" and running:
-            row.add_suffix(Adw.Spinner())
-        else:
-            style = {"done": "success", "failed": "error"}.get(state, "dim-label")
-            row.add_suffix(
-                Gtk.Image(
-                    icon_name=STEP_ICONS.get(state, "dialog-warning-symbolic"), css_classes=[style],
-                    accessible_role=Gtk.AccessibleRole.PRESENTATION,
-                )
-            )  # fmt: skip
-        return row
+        home = self._home(data)
+        view: OperationView = home.operation
+        view.show_data(data)
+        home.set_visible_child_name("operation")
+        if self.elsewhere and self.status:
+            self.overview.show_status(self.status, data)
+        self._update_controls()
+        if first:
+            self.show_page("updates" if home is self.updates else "overview")
+        if ended:
+            view.done.grab_focus()
 
     def _mark_seen(self, data: dict) -> None:
         self._seen_file().write_text(str(data["started"]))
 
-    def _on_operation_seen(self, _button) -> None:
+    def on_operation_seen(self, _button=None) -> None:
         self._mark_seen(self.shown_operation)
         self._leave_operation()
 
@@ -385,14 +317,17 @@ class Window(Adw.ApplicationWindow):
         self.shown_operation = None
         self.epoch += 1
         self.refreshing = False
-        self.stack.set_visible_child_name("loading")
+        self.work_due = True
+        self.overview.set_visible_child_name("loading")
+        self.updates.set_visible_child_name("main")
+        self._update_controls()
         self.refresh()
 
-    def _on_copy_restore(self, _button) -> None:
-        self.get_clipboard().set(self.shown_operation["restore"])
+    def copy_restore(self, command: str) -> None:
+        self.get_clipboard().set(command)
         self.toast("已複製，請在終端機貼上執行。")
 
-    def _open_folder(self, path: Path) -> None:
+    def open_folder(self, path: Path | str) -> None:
         Gtk.FileLauncher(file=Gio.File.new_for_path(str(path))).launch(self, None, None)
 
     # --- 啟停與升級 ---------------------------------------------------------
@@ -405,15 +340,15 @@ class Window(Adw.ApplicationWindow):
             self.toast(f"無法啟動操作：{error}")
             return
         self._show_operation(
-            {"status": "running", "title": TITLES[operation], "operation": operation, "message": "準備中", "detail": "",
+            {"status": "running", "title": TITLES[operation], "operation": operation, "message": "", "detail": "",
              "steps": [], "started": since}
         )  # fmt: skip
 
-    def _busy(self, busy: bool) -> None:
-        for button in (*self.buttons.values(), self.console, self.update_button, self.banner):
-            button.set_sensitive(not busy)
+    def _confirming(self, active: bool) -> None:
+        self.confirming = active
+        self._update_controls()
 
-    def _on_operation(self, _button, operation: str) -> None:
+    def on_operation(self, operation: str) -> None:
         if operation == "start":
             self._launch(operation)
         else:
@@ -421,10 +356,10 @@ class Window(Adw.ApplicationWindow):
 
     def _confirm_work(self, operation: str, proceed) -> None:
         """有工作在執行、或看不出來時先問；預設是取消。"""
-        self._busy(True)
+        self._confirming(True)
 
         def answered(work: Work | None, error: OperationError | None) -> None:
-            self._busy(False)
+            self._confirming(False)
             if error:
                 self._alert("無法確認服務狀態", error)
                 return
@@ -456,8 +391,8 @@ class Window(Adw.ApplicationWindow):
         dialog.add_response("ok", "關閉")
         dialog.present(self)
 
-    def _on_console(self, _button) -> None:
-        self.console.set_sensitive(False)
+    def on_console(self, _button) -> None:
+        self.overview.console.set_sensitive(False)
 
         def work() -> None:
             url = Deployment(self.path).console_url()
@@ -465,7 +400,7 @@ class Window(Adw.ApplicationWindow):
             launch.open_console(url)
 
         def done(_result, error) -> None:
-            self.console.set_sensitive(True)
+            self.overview.console.set_sensitive(True)
             if error:
                 self._alert("無法開啟主控台", error)
 
@@ -482,12 +417,9 @@ class Window(Adw.ApplicationWindow):
             if not error and releases.version_key(latest) > releases.version_key(VERSION):
                 self.app_update = latest
                 self.banner.set_title(f"桌面程式有新版 {latest}，更新時服務不會中斷")
-                self._show_banner()
+                self._update_controls()
 
         in_background(releases.latest_version, done)
-
-    def _show_banner(self) -> None:
-        self.banner.set_revealed(bool(self.app_update) and self.stack.get_visible_child_name() in ("main", "problem"))
 
     def _update_app(self, target: str, then: releases.Update | None = None) -> None:
         self.pending_upgrade = then
@@ -519,20 +451,22 @@ class Window(Adw.ApplicationWindow):
 
         def answered(_dialog, response: str) -> None:
             if response == "continue":
-                self._on_operation_seen(None)
+                self.on_operation_seen()
                 self._confirm_work("upgrade", lambda interrupt: self._launch("upgrade", update.latest, interrupt))
 
         dialog.connect("response", answered)
         dialog.present(self)
 
-    def _on_check_update(self, button) -> None:
-        button.set_sensitive(False)
-        button.set_label("查詢中")
+    def on_check_update(self, _button=None) -> None:
+        self.checking = True
+        self.updates.check.set_label("查詢中")
+        self._update_controls()
         current = self.status.version
 
         def done(update, error) -> None:
-            button.set_sensitive(True)
-            button.set_label("檢查更新")
+            self.checking = False
+            self.updates.check.set_label("檢查更新")
+            self._update_controls()
             if error:
                 self._alert("無法檢查更新", error)
             elif not update.available:
@@ -545,7 +479,6 @@ class Window(Adw.ApplicationWindow):
     def _offer_update(self, update: releases.Update) -> None:
         app_first = CAN_UPDATE and releases.version_key(update.latest) > releases.version_key(VERSION)
         notes = label(plain_notes(update.notes))
-        notes.set_xalign(0)
         scroll = Gtk.ScrolledWindow(
             child=notes, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=280
         )
@@ -576,7 +509,7 @@ class Window(Adw.ApplicationWindow):
 
     def _on_close(self, _window) -> bool:
         data = self.shown_operation
-        if not (self.operating and data and data["status"] == "running" and data["operation"] == "upgrade"):
+        if not (data and data["status"] == "running" and data["operation"] == "upgrade"):
             self._stop_timers()
             return False
         dialog = Adw.AlertDialog(
@@ -609,6 +542,10 @@ class App(Adw.Application):
         self.upgrade = upgrade  # 剛更新完桌面程式，接著要確認升級服務
         self.restarting: dict | None = None
 
+    def do_startup(self) -> None:
+        Adw.Application.do_startup(self)
+        theme.apply(Gdk.Display.get_default())
+
     def do_activate(self) -> None:
         window = self.get_active_window()
         if window is None:
@@ -627,6 +564,7 @@ def check() -> int:
     """安裝前的自我檢查。能執行到這裡，代表視窗用到的模組與 GTK 都載入了。"""
     from . import worker  # noqa: F401, PLC0415 - 操作程序的模組也要載入得了
 
+    theme.STYLE_FILE.read_text(encoding="utf-8")
     Adw.Spinner  # libadwaita 1.6 起才有，是用到的元件裡最新的  # noqa: B018
     return 0
 

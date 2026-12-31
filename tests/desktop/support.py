@@ -135,6 +135,17 @@ class DesktopCase(unittest.TestCase):
         boxes[name].update(values)
         self.set_state(boxes=boxes)
 
+    def make_backup(self, name: str) -> Path:
+        """和升級流程建立的備份相同的結構。"""
+        folder = self.path / "backups" / name
+        folder.mkdir(parents=True)
+        contents = {"files.tar.gz": "files", "memoria_data.tar.gz": "memory", "restore.sh": "#!/bin/sh\n"}
+        for file, text in contents.items():
+            (folder / file).write_text(text)
+        listed = {file: {"bytes": len(text), "sha256": ""} for file, text in contents.items() if file != "restore.sh"}
+        (folder / "manifest.json").write_text(json.dumps({"files": listed}))
+        return folder
+
     def running(self) -> list[str]:
         return sorted(name for name, box in self.state["boxes"].items() if box["state"] == "running")
 
