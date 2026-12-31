@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import tarfile
 import threading
@@ -15,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from support import NEW, OLD, ROOT, DesktopCase, compose_text
-from telenexus_desktop import config, installer, progress, releases, worker
+from telenexus_desktop import config, installer, launch, progress, releases, worker
 from telenexus_desktop.shell import OperationError
 from test_install import HAS_GTK
 
@@ -146,6 +147,21 @@ class ReplaceTest(CoreCase):
         self.assertTrue(tree(self.app) == tree(self.old))
         self.assertEqual(config.load_deployment(), self.path)
 
+    def test_menu_that_cannot_be_written(self):
+        blocked = self.app.parent / "applications"
+        blocked.parent.mkdir(parents=True)
+        blocked.write_text("")  # 不是資料夾，圖示寫不進去
+        with self.assertRaises(OperationError):
+            installer.install(self.old, self.path)
+        self.assertFalse(self.app.exists(), "第一次安裝失敗，不留下沒有圖示的程式")
+        blocked.unlink()
+        installer.install(self.old, self.path)
+        shutil.rmtree(blocked)
+        blocked.write_text("")
+        with self.assertRaises(OperationError):
+            installer.install(self.new, None)
+        self.assertTrue(tree(self.app) == tree(self.old), "回報失敗時還是原本的版本")
+
     def test_not_a_deployment_changes_nothing(self):
         installer.install(self.old, self.path)
         with self.assertRaises(OperationError):
@@ -265,6 +281,30 @@ class UpdateAppTest(CoreCase):
         self.server.publish(self.newer)
         self.assert_not_updated("無法執行這個版本", "sudo apt install python3-gi", "原因：")
 
+    @unittest.skipUnless(HAS_GTK, "沒有 GTK 4 與 libadwaita")
+    def test_later_version_may_bring_new_kinds_of_files(self):
+        """執行更新的是舊版；新版多了它不認得的檔案，也要完整裝上。"""
+        (self.newer / "style.css").write_text("x")
+        (self.newer / "telenexus_desktop/ui").mkdir()
+        (self.newer / "telenexus_desktop/ui/__init__.py").write_text(
+            "from pathlib import Path\nPath(__file__).parents[2].joinpath('style.css').read_text()\n"
+        )
+        app = self.newer / "telenexus_desktop/app.py"
+        app.write_text(app.read_text().replace("from . import launch", "from . import ui  # noqa\nfrom . import launch", 1))
+        self.server.publish(self.newer)
+        self.assertEqual(self.update()["status"], "succeeded")
+        self.assertTrue(tree(self.app) == tree(self.newer))
+        done = subprocess.run([installer.PYTHON, "-B", self.app / "telenexus-desktop", "--check"], capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(HAS_GTK, "沒有 GTK 4 與 libadwaita")
+    def test_version_that_needs_files_outside_its_folder(self):
+        """檢查的要是安裝後的樣子，而不是下載的整包。"""
+        app = self.newer / "telenexus_desktop/app.py"
+        app.write_text(app.read_text() + "\n(Path(__file__).parents[2] / 'docker-compose.yml').read_text()\n")
+        self.server.publish(self.newer)
+        self.assert_not_updated("無法執行這個版本")
+
     def test_bundle_with_another_version(self):
         self.server.publish(self.new)
         self.assert_not_updated("沒有相同版本的桌面程式")
@@ -284,24 +324,47 @@ class UpdateAppTest(CoreCase):
 
 
 class RefreshAfterUpgradeTest(CoreCase):
-    """服務升級後，用部署目錄裡的那一份更新桌面程式。"""
+    """升級前沒有更新桌面程式，服務升級後再試一次。"""
 
     def setUp(self) -> None:
         super().setUp()
+        self.patch(mock.patch.object(releases, "download_bundle", DOWNLOAD_BUNDLE))
         self.patch(mock.patch.object(installer, "_self_check"))
         self.patch(mock.patch.object(installer, "is_installed_copy", return_value=True))
-
-    def test_newer_app_is_kept(self):
-        installer.install(self.new, self.path)
-        make_source(self.path / "desktop", OLD)
-        self.assertEqual(worker._refresh_app(self.path), "")
-        self.assertTrue(tree(self.app) == tree(self.new))
-
-    def test_older_app_is_updated(self):
+        self.server = ReleaseServer(self)
+        self.newer = make_source(self.root / "newer", NEWER)
+        self.server.publish(self.newer)
         installer.install(self.old, self.path)
-        make_source(self.path / "desktop", NEW)
-        self.assertIn("新版的控制程式", worker._refresh_app(self.path))
-        self.assertTrue(tree(self.app) == tree(self.new))
+        # 部署目錄裡的是 install.sh 另外下載的，沒有核對過，不能使用
+        shutil.copytree(self.newer, self.path / "desktop")
+        (self.path / "desktop/telenexus_desktop/app.py").write_text("tampered")
+
+    def test_uses_verified_content(self):
+        self.assertIn("新版的控制程式", worker._refresh_app(NEWER))
+        self.assertTrue(tree(self.app) == tree(self.newer))
+
+    def test_content_that_does_not_match_is_not_used(self):
+        self.server.bundle += b"x"
+        with self.assertRaises(OperationError):
+            worker._refresh_app(NEWER)
+        self.assertTrue(tree(self.app) == tree(self.old))
+
+    def test_nothing_to_do_when_already_updated(self):
+        installer.install(self.newer, None)
+        with mock.patch.object(releases, "download_bundle") as download:
+            self.assertEqual(worker._refresh_app(NEWER), "")
+            self.assertEqual(worker._refresh_app(NEW), "")
+        download.assert_not_called()
+
+
+class WorkerProcessTest(CoreCase):
+    def test_files_in_the_current_directory_are_not_loaded(self):
+        here = self.root / "here"
+        here.mkdir()
+        (here / "random.py").write_text("raise SystemExit(7)\n")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(here)
+        self.assertEqual(launch.start_worker(self.path, "start").wait(timeout=60), 0)
 
 
 if __name__ == "__main__":

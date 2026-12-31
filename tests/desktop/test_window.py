@@ -344,6 +344,23 @@ class SelfUpdateTest(WindowTest):
             self.until(lambda: self.sees("服務正常執行中"))
         self.restart.assert_not_called()
 
+    def test_window_opened_with_the_old_program_restarts_once(self):
+        """更新在程式啟動之後、視窗開啟之前完成。"""
+        worker.execute(self.path, "update-app", NEW)
+        self.open()
+        self.restart.assert_called_once_with(upgrade=False)
+        self.window.destroy()
+        self.open()
+        self.until(lambda: self.sees("服務正常執行中"))
+        self.restart.assert_called_once()
+
+    def test_window_newer_than_the_finished_update_does_not_restart(self):
+        worker.execute(self.path, "update-app", NEW)
+        with mock.patch.object(desktop, "VERSION", NEWER):
+            self.open()
+            self.until(lambda: self.sees("服務正常執行中"))
+        self.restart.assert_not_called()
+
     def test_unknown_latest_version_is_silent(self):
         self.latest.side_effect = OperationError("連不到 GitHub。")
         self.open()
@@ -445,6 +462,9 @@ import threading
 from unittest import mock
 from telenexus_desktop import app, releases, worker
 url = sys.argv.pop()
+if not url:  # 更新已經完成，只有這個程序還是舊版
+    app.VERSION = "v2.45.0"
+    sys.exit(app.main())
 releases.LATEST_URL, releases.TAG_URL = url + "/latest", url + "/tags/{tag}"
 
 def press():
@@ -468,10 +488,19 @@ sys.exit(app.main())
         server = ReleaseServer(self)
         server.publish(make_source(self.root / "newer", NEWER))
         installer.install(self.old, self.path)
+        self.assert_becomes_new(server.url)
+
+    def test_update_finished_before_the_window_opened(self):
+        installer.install(make_source(self.root / "newer", NEWER), self.path)
+        with progress.operation_lock(self.path):
+            progress.Progress(self.path, "update-app", worker.APP_STEPS, to_version=NEWER).finish(True, "完成")
+        self.assert_becomes_new("")
+
+    def assert_becomes_new(self, url: str) -> None:
         program = installer.app_dir() / "telenexus-desktop"
         env = {**os.environ, "https_proxy": "http://127.0.0.1:1"}  # 換成新版之後不連到真的 GitHub
         process = subprocess.Popen(
-            [sys.executable, "-B", "-c", self.DRIVER, str(program), server.url], env=env, stderr=subprocess.DEVNULL
+            [sys.executable, "-B", "-c", self.DRIVER, str(program), url], env=env, stderr=subprocess.DEVNULL
         )
         self.addCleanup(process.wait)
         self.addCleanup(process.kill)

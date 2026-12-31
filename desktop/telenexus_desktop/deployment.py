@@ -11,6 +11,9 @@ from pathlib import Path
 from .shell import OperationError, run
 
 IMAGE = "ghcr.io/raybird/telenexus"
+INSTALL_COMMAND = (
+    "curl -fsSL https://github.com/raybird/telenexus/releases/latest/download/install-desktop.sh | bash -s -- 部署資料夾"
+)
 COMPOSE_FILE = "docker-compose.yml"
 OVERRIDE_FILES = ("docker-compose.override.yml", "docker-compose.override.yaml")
 POLL_SECONDS = 2.0
@@ -127,16 +130,21 @@ class Deployment:
     def check_directory(self) -> None:
         """確認目錄是用安裝程式建立的 TeleNexus 部署；不需要 Docker。"""
         compose = self.path / COMPOSE_FILE
-        if not compose.is_file():
+        try:  # 不用 is_file()：沒有權限時，有些 Python 版本會說檔案不存在
+            text = compose.read_text(encoding="utf-8", errors="replace")
+        except (FileNotFoundError, NotADirectoryError) as error:
             raise Problem(
                 "missing", f"找不到部署目錄：{self.path}",
-                "資料夾移動過的話，到新的位置執行 bash desktop/install.sh 重新安裝圖示。",
-            )  # fmt: skip
-        text = compose.read_text(encoding="utf-8", errors="replace")
+                f"資料夾移動過的話，在終端機執行下面的命令，最後改成新的位置：\n{INSTALL_COMMAND}",
+            ) from error  # fmt: skip
+        except OSError as error:
+            raise Problem(
+                "unreadable", f"沒有權限讀取部署目錄：{self.path}", "請用安裝 TeleNexus 的那個使用者執行。", str(error)
+            ) from error
         if not re.search(rf"^\s*image:\s*[\"']?{re.escape(IMAGE)}[:@]", text, re.MULTILINE):
             raise Problem(
                 "not-telenexus", f"這個資料夾不是用安裝程式建立的 TeleNexus 部署：{self.path}",
-                "請在部署資料夾執行 bash desktop/install.sh。從原始碼建置的版本不能用這個程式管理。",
+                f"從原始碼建置的版本不能用這個程式管理。要管理別的部署，請在終端機執行，最後改成它的位置：\n{INSTALL_COMMAND}",
             )  # fmt: skip
 
     def check(self) -> None:
@@ -297,26 +305,15 @@ class Deployment:
             return error.detail
 
 
-def find_deployments() -> list[Path]:
-    """這台電腦上以安裝程式建立的部署，包含已停止的。依主服務容器的標籤尋找。"""
+def deployment_directories() -> list[Path]:
+    """有主服務容器的資料夾，包含已停止的；還沒確認是不是可以管理的部署。"""
     try:
         listed = run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.service=telenexus"], timeout=20).split()
         items = json.loads(run(["docker", "inspect", *listed], timeout=20)) if listed else []
     except OperationError as error:
         raise _docker_problem(error) from error
-    found = []
-    for item in items:
-        directory = (item["Config"].get("Labels") or {}).get("com.docker.compose.project.working_dir")
-        if not directory:
-            continue
-        path = Path(directory)
-        try:
-            Deployment(path).check_directory()
-        except Problem:
-            continue  # 從原始碼建置的，或資料夾已經不在
-        if path not in found:
-            found.append(path)
-    return found
+    labels = [(item["Config"].get("Labels") or {}).get("com.docker.compose.project.working_dir") for item in items]
+    return [Path(directory) for directory in dict.fromkeys(labels) if directory]
 
 
 def image_version(config: dict) -> str | None:

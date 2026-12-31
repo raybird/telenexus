@@ -15,6 +15,7 @@ const SUITES = [
   'test_self_update.ReplaceTest',
   'test_self_update.UpdateAppTest',
   'test_self_update.RefreshAfterUpgradeTest',
+  'test_self_update.WorkerProcessTest',
   // 每個案例都要走一次升級，分開同時跑
   'test_upgrade.SuccessTest',
   'test_upgrade.FailureBeforeInstallTest',

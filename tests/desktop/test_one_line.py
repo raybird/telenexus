@@ -170,6 +170,43 @@ class OneLineTest(unittest.TestCase):
         self.assertEqual(self.run_line().returncode, 0, "Docker 沒開時，已安裝的仍可更新")
         self.assertEqual(self.managed(), paths[1])
 
+    def test_files_in_the_current_directory_are_not_loaded(self):
+        path = self.deploy("a")
+        self.containers(path)
+        here = self.home / "別人放的檔案"
+        (here / "telenexus_desktop").mkdir(parents=True)
+        for name in ("random.py", "tarfile.py", "json.py", "telenexus_desktop/__init__.py", "telenexus_desktop/installer.py"):
+            (here / name).write_text(f"open({str(self.home / 'loaded')!r}, 'w'); raise SystemExit(7)\n")
+        done = self.run_line(cwd=here)
+        self.assertFalse((self.home / "loaded").exists())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.managed(), path)
+
+    @unittest.skipIf(os.geteuid() == 0, "root 讀得到所有檔案")
+    def test_deployment_of_another_user_is_skipped(self):
+        locked, own = self.deploy("locked"), self.deploy("own")
+        self.containers(locked, own)
+        for target in (locked, locked / "docker-compose.yml"):
+            mode = target.stat().st_mode
+            target.chmod(0)
+            self.addCleanup(target.chmod, mode)
+            done = self.run_line()
+            target.chmod(mode)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn(f"略過沒有權限讀取的部署：{locked}", done.stderr)
+            self.assertEqual(self.managed(), own)
+
+    def test_moved_deployment(self):
+        old = self.deploy("old")
+        self.containers(old)
+        self.assertEqual(self.run_line().returncode, 0)
+        new = old.rename(self.home / "new")
+        done = self.run_line()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("bash -s -- 部署資料夾", done.stderr)
+        self.assertEqual(self.run_line(str(new)).returncode, 0)
+        self.assertEqual(self.managed(), new)
+
     def test_wrong_directory(self):
         self.assert_refused(self.run_line("missing"), "找不到部署目錄：missing")
         self.assert_refused(self.run_line(str(self.fake)), "找不到部署目錄")

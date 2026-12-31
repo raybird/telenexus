@@ -52,4 +52,5 @@ case "${1:-}" in
   --find) TARGET="--find" ;;
   *) TARGET="$(cd "${1:-$SOURCE/..}" 2>/dev/null && pwd)" || abort "找不到部署目錄：$1" ;;
 esac
+cd / # python -m 會先找目前目錄的模組；那裡可能有別人放的檔案
 PYTHONPATH="$SOURCE" exec "$PYTHON" -B -m telenexus_desktop.installer "$SOURCE" "$TARGET"

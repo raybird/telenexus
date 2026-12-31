@@ -59,7 +59,7 @@ curl -fsSL https://github.com/raybird/telenexus/releases/latest/download/install
 curl -fsSL https://github.com/raybird/telenexus/releases/latest/download/install-desktop.sh | bash -s -- ~/telenexus
 ```
 
-完成後從應用程式選單開啟「TeleNexus」。缺少套件時會顯示要安裝的命令。部署目錄移動過的話，再執行一次。從原始碼建置的版本不能用它管理。
+完成後從應用程式選單開啟「TeleNexus」。缺少套件時會顯示要安裝的命令。部署目錄移動過的話，再執行一次並在最後加上新的位置。從原始碼建置的版本不能用它管理。
 
 移除時執行下面的命令，服務、資料與備份都不會動：
 
@@ -67,7 +67,7 @@ curl -fsSL https://github.com/raybird/telenexus/releases/latest/download/install
 bash ~/.local/share/telenexus-desktop/install.sh --remove
 ```
 
-沒有網路時，可以在部署目錄執行 `bash desktop/install.sh`，安裝部署檔裡附的版本。已安裝的比較新時會保留較新的。
+沒有網路時，可以在部署目錄執行 `bash desktop/install.sh`，安裝部署檔裡附的版本。已安裝的比較新時會保留較新的。例外是 v2.46.0 的部署目錄：那一版的腳本不比較版本，會換回沒有自我更新的舊版，再執行一次上面的一行指令就能恢復。
 
 **更新桌面程式**：桌面程式和服務分開更新。開啟視窗時會向 GitHub 查一次最新正式版，有新版就顯示橫幅，按「更新」才會下載，完成後自動重新開啟視窗，服務不會中斷。更新失敗或中途中斷時，原本的版本仍可使用。v2.46.0 的桌面程式沒有這個功能，要先執行一次上面的一行指令。
 

@@ -19,7 +19,7 @@ from . import launch, releases  # noqa: E402
 from .config import load_deployment  # noqa: E402
 from .deployment import Deployment, Problem, Status, Work  # noqa: E402
 from .installer import is_installed_copy, running_version  # noqa: E402
-from .progress import read_progress, state_dir  # noqa: E402
+from .progress import TITLES, read_progress, state_dir  # noqa: E402
 from .shell import OperationError, Redactor  # noqa: E402
 
 APP_ID = "io.github.raybird.TeleNexus"
@@ -85,6 +85,7 @@ class Window(Adw.ApplicationWindow):
         self.refreshing = False
         self.epoch = 0  # 每次操作後加一；操作前就開始查的狀態已經過時
         self.last_rows: list = []
+        self.timers: list[int] = []
         self.app_update = ""  # 桌面程式可以更新到的版本
         self.pending_upgrade: releases.Update | None = None  # 更新桌面程式之後要接著升級
 
@@ -107,13 +108,13 @@ class Window(Adw.ApplicationWindow):
         self.set_content(view)
         self.connect("close-request", self._on_close)
 
-        self.poll_progress()
-        self.refresh()
-        self._look_for_app_update()
         self.timers = [
             GLib.timeout_add_seconds(1, self._tick, self.poll_progress),
             GLib.timeout_add_seconds(REFRESH_SECONDS, self._tick, self.refresh),
         ]
+        self.poll_progress()  # 可能馬上就要換成新版並停掉計時器，所以放在它們之後
+        self.refresh()
+        self._look_for_app_update()
 
     def _tick(self, action) -> bool:
         action()
@@ -404,9 +405,8 @@ class Window(Adw.ApplicationWindow):
             self.toast(f"無法啟動操作：{error}")
             return
         self._show_operation(
-            {"status": "running", "title": {"start": "啟動服務", "stop": "停止服務", "restart": "重新啟動服務", "upgrade": "升級",
-                                             "update-app": "更新桌面程式"}[operation],
-             "operation": operation, "message": "準備中", "detail": "", "steps": [], "started": since}
+            {"status": "running", "title": TITLES[operation], "operation": operation, "message": "準備中", "detail": "",
+             "steps": [], "started": since}
         )  # fmt: skip
 
     def _busy(self, busy: bool) -> None:
@@ -495,7 +495,8 @@ class Window(Adw.ApplicationWindow):
 
     def _finish_app_update(self, data: dict) -> None:
         self._mark_seen(data)
-        if data["to_version"] == VERSION or not CAN_UPDATE:  # 更新完成後才開啟的視窗，已經是新版
+        already_new = releases.version_key(data["to_version"]) <= releases.version_key(VERSION)
+        if already_new or not CAN_UPDATE:  # 更新完成後才開啟的視窗
             self._leave_operation()
             self.toast(data["message"])
             return

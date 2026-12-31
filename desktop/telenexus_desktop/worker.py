@@ -71,7 +71,7 @@ def execute(path: Path, operation: str, target: str | None = None, interrupt_wor
                 ignore_termination()
                 progress.finish(True, f"已升級到 {target}。")
                 with suppress(Exception):  # 升級已經成功，後面的事失敗了也不改變結果
-                    progress.update(message=f"已升級到 {target}。" + _refresh_app(path))
+                    progress.update(message=f"已升級到 {target}。" + _refresh_app(target or ""))
             elif operation == "update-app":
                 _update_app(target or "", progress)
                 ignore_termination()
@@ -86,24 +86,31 @@ def execute(path: Path, operation: str, target: str | None = None, interrupt_wor
         return False
 
 
+def _download_app(target: str, temp: str) -> Path:
+    source = releases.download_bundle(target, Path(temp)) / "desktop"
+    if installer.version(source) != target:
+        raise OperationError(f"{target} 的部署檔裡沒有相同版本的桌面程式，沒有更新。")
+    return source
+
+
 def _update_app(target: str, progress: Progress) -> None:
     """只更新桌面程式，不碰服務與部署目錄。"""
     with tempfile.TemporaryDirectory(prefix="telenexus-desktop-", ignore_cleanup_errors=True) as temp:
         progress.step("download")
-        source = releases.download_bundle(target, Path(temp)) / "desktop"
-        if installer.version(source) != target:
-            raise OperationError(f"{target} 的部署檔裡沒有相同版本的桌面程式，沒有更新。")
+        source = _download_app(target, temp)
         progress.step("install")
         installer.install(source, None)
 
 
-def _refresh_app(path: Path) -> str:
-    """升級前沒有先更新桌面程式時，改用新版部署檔裡的那一份；失敗不影響升級結果。"""
-    source = path / "desktop"
-    app = installer.app_dir()
-    if not installer.is_installed_copy() or version_key(installer.version(source)) <= version_key(installer.version(app)):
+def _refresh_app(target: str) -> str:
+    """升級前沒有先更新桌面程式時，升級後再試一次；失敗不影響升級結果。
+
+    不用部署目錄裡的 desktop/：那是 scripts/install.sh 另外下載的，沒有核對 SHA-256。
+    """
+    if not installer.is_installed_copy() or version_key(target) <= version_key(installer.version(installer.app_dir())):
         return ""
-    installer.install(source, None)
+    with tempfile.TemporaryDirectory(prefix="telenexus-desktop-", ignore_cleanup_errors=True) as temp:
+        installer.install(_download_app(target, temp), None)
     return "重新開啟這個視窗後會使用新版的控制程式。"
 
 

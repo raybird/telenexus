@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import re
 import shutil
@@ -52,7 +53,7 @@ def _read(url: str) -> str:
     try:
         with _open(url, 20) as response:
             return response.read().decode("utf-8")
-    except OSError as error:
+    except (OSError, http.client.HTTPException) as error:
         raise OperationError("讀取 GitHub 的回應時中斷，請再試一次。", str(error)) from error
 
 
@@ -121,7 +122,7 @@ def download_bundle(tag: str, target: Path) -> Path:
             raise OperationError(f"下載的 {tag} 和 GitHub 提供的 SHA-256 不符，沒有使用它。請再試一次。", f"應為 {expected}\n實際 {actual}")
         with tarfile.open(archive) as tar:
             tar.extractall(target, filter="data")
-    except (OSError, EOFError, tarfile.TarError) as error:
+    except (OSError, EOFError, http.client.HTTPException, tarfile.TarError) as error:
         raise OperationError(f"下載 {tag} 的部署檔失敗。", str(error)) from error
     bundle = target / "telenexus-docker"
     if not (bundle / "docker-compose.yml").is_file() or not (bundle / "scripts" / "install.sh").is_file():
